@@ -1,0 +1,27 @@
+{
+  "name": "jintian-xuediansha-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "今天学点啥 · 后端轻量网关与知乎开放平台/OAuth 接入服务",
+  "scripts": {
+    "dev": "tsx watch 源码/服务入口.ts",
+    "build": "tsc -p tsconfig.json && node -e \"const fs=require('node:fs');fs.mkdirSync('dist/种子数据',{recursive:true});for(const f of fs.readdirSync('源码/种子数据')){if(f.endsWith('.json'))fs.copyFileSync('源码/种子数据/'+f,'dist/种子数据/'+f)}\"",
+    "start": "node dist/服务入口.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.8",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.10.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

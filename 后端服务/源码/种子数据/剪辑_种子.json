@@ -1,0 +1,1542 @@
+{
+  "meta": {
+    "topicId": "video-editing",
+    "query": "学视频剪辑",
+    "dataSourceMode": "seed",
+    "generatedAt": "2026-11-16T23:20:00+08:00",
+    "sampleSize": 46,
+    "disclaimer": "图表比例按本页收录的 46 篇知乎真实问答与专栏算出来，点任意引文可直接看知乎原帖"
+  },
+  "routing": {
+    "topicCategory": "career_skill",
+    "intentType": "both",
+    "activePerspective": "skill",
+    "primaryNode": {
+      "id": "video-editing",
+      "label": "学视频剪辑",
+      "type": "skill"
+    },
+    "relatedNodes": [
+      {
+        "id": "self-media",
+        "label": "做自媒体",
+        "type": "industry"
+      },
+      {
+        "id": "aigc-short-drama",
+        "label": "AI漫剧与短视频编导",
+        "type": "skill"
+      }
+    ],
+    "ambiguityHint": "软件操作三天就能摸熟，但去二手群抢活跟自己接商家一手单完全是两码事，动手前先看清现在的真实单价。"
+  },
+  "understand": {
+    "stageAssessment": {
+      "stageLabel": "纯切字幕低端活已被 AI 压穿底价 · 懂节奏能帮商家出片才吃香",
+      "oneYearTrendSummary": "简单加字幕、套模板现在剪映 AI 几秒钟就搞定了，二手派单群一条口播甚至压到 15–30 块钱；但懂前 3 秒怎么留住人、能帮本地门店或知识博主剪出带货效果的人依然好接活。",
+      "citationIds": [
+        "C4",
+        "C5",
+        "C6",
+        "C7",
+        "C16",
+        "C17",
+        "C18",
+        "C19",
+        "C20",
+        "C22",
+        "C23",
+        "C24"
+      ]
+    },
+    "useCasesChart": {
+      "sampleSize": 46,
+      "countingMode": "exclusive_primary_use",
+      "buckets": [
+        {
+          "id": "side_hustle_orders",
+          "label": "下班帮博主剪口播、给商家做探店种草视频赚外快",
+          "summary": "绕开低价二手群，直接对接知识博主或同城实体店按条或包月接活",
+          "citationIds": [
+            "C2",
+            "C3",
+            "C4",
+            "C7",
+            "C8",
+            "C12",
+            "C21",
+            "C22",
+            "C23",
+            "C24",
+            "C26",
+            "C27",
+            "C28",
+            "C29",
+            "C32",
+            "C33",
+            "C36",
+            "C37",
+            "C38",
+            "C39",
+            "C40",
+            "C42",
+            "C44",
+            "C46"
+          ]
+        },
+        {
+          "id": "self_account_aigc",
+          "label": "自己做短视频带货、影视切片或 AI 漫剧账号",
+          "summary": "不伺候挑剔甲方，用剪映配 AI 工具自己发作品拿平台分成或佣金",
+          "citationIds": [
+            "C1",
+            "C5",
+            "C10",
+            "C14",
+            "C15",
+            "C16",
+            "C18",
+            "C19",
+            "C30",
+            "C34",
+            "C35",
+            "C41"
+          ]
+        },
+        {
+          "id": "fulltime_job_shop",
+          "label": "攒够商业样片去找全职后期工作，或自家开店自拍自剪",
+          "summary": "去电商、MCN 应聘全职剪辑岗（深圳常见 6K–10K），或者自己开店省下外包钱",
+          "citationIds": [
+            "C6",
+            "C9",
+            "C11",
+            "C13",
+            "C17",
+            "C20",
+            "C25",
+            "C31",
+            "C43",
+            "C45"
+          ]
+        }
+      ]
+    },
+    "timeline": {
+      "lateOrNotSummary": "要是只想学三天软件就去接单群抢十几块钱的苦力字幕活，确实太卷了；但拿免费软件练出好节奏，给自己做号或者帮本地商家剪宣传片，依然很实用。",
+      "milestones": [
+        {
+          "period": "早年拼软件操作",
+          "title": "会用 PR 拼接视频加字幕就能接到基础活",
+          "barrierShift": "以前很多人不会装专业软件，光靠软件操作熟练度就能赚手工费",
+          "citationIds": [
+            "C5",
+            "C6",
+            "C16",
+            "C17",
+            "C18",
+            "C19",
+            "C20",
+            "C21",
+            "C23",
+            "C25"
+          ]
+        },
+        {
+          "period": "剪映普及与群内压价",
+          "title": "一键字幕人人都会，二手派单群层层扒皮压低报价",
+          "barrierShift": "原本一两百块的一手单被中间商转两三道手只剩 15–30 块，光套模板挣不到辛苦钱",
+          "citationIds": [
+            "C4",
+            "C5",
+            "C12",
+            "C19",
+            "C20"
+          ]
+        },
+        {
+          "period": "现在拼网感与 AI 提速",
+          "title": "粗活交给 AI，客户只为好节奏和能卖货的视频买单",
+          "barrierShift": "花里胡哨的转场不值钱了，懂前 3 秒抓眼球、沟通省心不返工才是硬本事",
+          "citationIds": [
+            "C4",
+            "C6",
+            "C7",
+            "C11",
+            "C16",
+            "C17",
+            "C19",
+            "C30"
+          ]
+        }
+      ]
+    },
+    "domesticChannels": [
+      {
+        "platformName": "小红书 / 抖音发样片找一手客户 + 熟人介绍",
+        "channelRole": "跳过中间商抽成、单价最实在的接活路子",
+        "coldStartDifficulty": "中（得先自己剪出 5–10 条像样的对比样片）",
+        "monetizationModes": [
+          "博主口播包月代剪",
+          "电商产品种草精剪",
+          "同城餐饮门店探店片"
+        ],
+        "rulesAndTips": "第一单最好先帮身边做生意的朋友剪，攒下真实案例后发到小红书，让一手客户主动私信找你。",
+        "citationIds": [
+          "C3",
+          "C7",
+          "C12",
+          "C18",
+          "C19",
+          "C22",
+          "C28",
+          "C31",
+          "C32",
+          "C33"
+        ]
+      },
+      {
+        "platformName": "闲鱼挂链接 / 微信QQ剪辑派单群",
+        "channelRole": "新手容易接到第一单练手，但压价和催改最狠",
+        "coldStartDifficulty": "低（挂几十块容易有人问，但全是比价的）",
+        "monetizationModes": [
+          "基础口播去停顿加字幕",
+          "简单探店画面拼接"
+        ],
+        "rulesAndTips": "派单群里大量是二道贩子（有 60 秒口播压到 15 块的真事）；开工前一定先收一半定金、先发粗剪对方向、写清免费只改 2 次。",
+        "citationIds": [
+          "C3",
+          "C4",
+          "C5",
+          "C12",
+          "C31",
+          "C40",
+          "C43",
+          "C44"
+        ]
+      },
+      {
+        "platformName": "BOSS直聘找全职岗 / 自己做切片或 AI 短剧号",
+        "channelRole": "想拿稳定月薪进公司，或者干脆自己当号主",
+        "coldStartDifficulty": "较高（去公司面试必须拿出成套商业样片）",
+        "monetizationModes": [
+          "公司全职底薪加提成",
+          "直播切片带货分佣",
+          "AI漫剧播放分成"
+        ],
+        "rulesAndTips": "千万别拿旅游随手拍的生活片段去面试电商公司；投简历前先看招聘要求里写得最多的是哪类视频，专门做 3 条再去。",
+        "citationIds": [
+          "C5",
+          "C7",
+          "C8",
+          "C13",
+          "C16",
+          "C32",
+          "C37",
+          "C38",
+          "C39",
+          "C40",
+          "C43"
+        ]
+      }
+    ],
+    "feedbackPanel": {
+      "painPointsChart": {
+        "sampleSize": 46,
+        "countingMode": "multi_mention_per_sample",
+        "buckets": [
+          {
+            "id": "button_clicker_no_logic",
+            "label": "看零散教程只学会“点按钮加特效”，真拿到商家素材完全懵了",
+            "summary": "不懂开头怎么留人、音乐怎么卡情绪，面试拿不出像样的商业作品集",
+            "citationIds": [
+              "C4",
+              "C6",
+              "C9",
+              "C10",
+              "C11",
+              "C13",
+              "C14",
+              "C15",
+              "C17",
+              "C18",
+              "C19",
+              "C20",
+              "C21",
+              "C23",
+              "C25",
+              "C27",
+              "C28",
+              "C29",
+              "C31",
+              "C33",
+              "C35",
+              "C37",
+              "C39",
+              "C42",
+              "C43",
+              "C44"
+            ]
+          },
+          {
+            "id": "low_price_middleman",
+            "label": "二手群抽成压到 15–30 元一条，没提前说好规矩被客户改到崩溃",
+            "summary": "一上来闷头做完精剪，结果对方一句“感觉不对”全盘推翻，时薪还不到十块",
+            "citationIds": [
+              "C3",
+              "C4",
+              "C5",
+              "C6",
+              "C12",
+              "C18",
+              "C46"
+            ]
+          },
+          {
+            "id": "high_tuition_promise_trap",
+            "label": "花两万块报线下速成班，或者轻信“学完包派高价单”",
+            "summary": "正经剧组根本不招速成班学员，网上所谓的交学费包派单基本都是套路",
+            "citationIds": [
+              "C6",
+              "C8",
+              "C11",
+              "C13",
+              "C17",
+              "C40"
+            ]
+          },
+          {
+            "id": "software_overwhelmed",
+            "label": "零基础一上来就死磕 PR/达芬奇复杂界面被吓退，或忘保存白干",
+            "summary": "还没用剪映做出第一条成片找找成就感，就被专业软件密密麻麻的面板劝退了",
+            "citationIds": [
+              "C1",
+              "C2",
+              "C14",
+              "C15",
+              "C16",
+              "C17",
+              "C18",
+              "C19",
+              "C20",
+              "C23",
+              "C27",
+              "C28",
+              "C29",
+              "C31",
+              "C33",
+              "C35",
+              "C37",
+              "C38",
+              "C39",
+              "C42",
+              "C45"
+            ]
+          }
+        ]
+      },
+      "costAndDuration": {
+        "isAvailable": true,
+        "moneyRangeText": "0 元起步（手头手机或电脑装个免费剪映 + B站免费课就够了；千万别先买相机或花 2 万报班）",
+        "durationHoursMin": 15,
+        "durationHoursMax": 45,
+        "durationNote": "过来人实测：花 15 小时左右（大概一周下班时间）就能摸熟剪映剪出完整短片；再花 30–45 小时跟免费课补上 PR 和模仿 3 条商业样片就能试着接活",
+        "citationIds": [
+          "C1",
+          "C2",
+          "C6",
+          "C11",
+          "C14",
+          "C16",
+          "C17",
+          "C19",
+          "C20",
+          "C24",
+          "C26",
+          "C27",
+          "C28",
+          "C29",
+          "C31"
+        ]
+      },
+      "perspectives": {
+        "dissuade": [
+          {
+            "stanceTag": "低价实情",
+            "authorRole": "做短视频代拍剪的老手 @得客有道",
+            "point": "接单群里一条 60 秒口播转了两三道手压到 15 块钱，剪两小时时薪不到 10 块；还有新手接 8 块钱探店单被催改五遍，纯套模板早被 AI 打穿价格了。",
+            "citationId": "C4"
+          },
+          {
+            "stanceTag": "别报贵班",
+            "authorRole": "商业剪辑从业答主 @鸡毛飞上天",
+            "point": "千万别花 2 万块去报两个月线下速成班！正经影视剧组绝不会去速成班招人，初级拉时间轴对字幕的活正在被自动化工具替代，先零成本看免费课试水。",
+            "citationId": "C6"
+          },
+          {
+            "stanceTag": "真实门槛",
+            "authorRole": "知乎答主 @稼轩（19 赞）",
+            "point": "新手别一上来就把剪辑看得比登天还难。剪辑这事儿，就像煮泡面，先烧水，再放面饼，最后加调料包。",
+            "citationId": "C1"
+          },
+          {
+            "stanceTag": "前车之鉴",
+            "authorRole": "知乎答主 @谷哥plus（1 赞）",
+            "point": "很难，你思维还停留在学Ae、PR这条路，我见过太多人走这条路了：学完剪映、PR入门，去闲鱼、猪八戒挂“视频剪辑50元起”，前两个月还能接到几单，第三个月发现同行报价30，还包改三遍，然后就会遇到有甲方半夜发给你：就加个LOGO，五分钟…",
+            "citationId": "C5"
+          },
+          {
+            "stanceTag": "避坑提醒",
+            "authorRole": "知乎答主 @深圳互联网达人（1 赞）",
+            "point": "每次看到这些问题，都特别有感触，瞬间想起我当初纠结转行、摸索副业的那段日子。踩过无数坑、避过很多雷，从零基础小白到成功转行、稳定接单，一路摸爬滚打走了过来。",
+            "citationId": "C8"
+          },
+          {
+            "stanceTag": "踩坑冷水",
+            "authorRole": "知乎答主 @zhiU4dZ4agG（1 赞）",
+            "point": "先说结论：零基础学短视频剪辑和AI短剧，最大的障碍不是\"难\"，而是\"不知道学什么、按什么顺序学、怎么才算学会\"。",
+            "citationId": "C10"
+          },
+          {
+            "stanceTag": "防坑实话",
+            "authorRole": "知乎问题实录 · @搬运商圈",
+            "point": "正文： 现在很多人学了Pr、剪映，想接剪辑单赚外快，但发现一个问题：技术学会了，客户在哪？今天就把新手接单的完整路径拆给你看。",
+            "citationId": "C12"
+          },
+          {
+            "stanceTag": "真实门槛",
+            "authorRole": "知乎问题实录 · @摄影摄像龙学长",
+            "point": "也有人吐槽学完找不到合适工作，学完只能接低价小单。到底深圳视频剪辑岗位真实薪资是什么水平，零基础学习后，能不能顺利走上相关岗位？",
+            "citationId": "C13"
+          },
+          {
+            "stanceTag": "前车之鉴",
+            "authorRole": "知乎问题实录 · @陈阅视觉",
+            "point": "刷短视频时看到别人拍的Vlog探店产品展示片，画面流畅节奏带感，你是不是也想学，可我连相机都没摸过，剪映和PR哪个先学，到底去哪儿学才不踩坑?",
+            "citationId": "C14"
+          },
+          {
+            "stanceTag": "避坑提醒",
+            "authorRole": "知乎问题实录 · @深圳市好青春教育",
+            "point": "入行视频剪辑的纠结与选择 咱好多普通人，特别是零基础的，心里都憋着一股劲儿，想入行视频剪辑，但这第一步培训班的选择就把人难住了。",
+            "citationId": "C17"
+          },
+          {
+            "stanceTag": "踩坑冷水",
+            "authorRole": "知乎答主 @技能培训业内观察（1 赞）",
+            "point": "之前是独立承接宣传片、短视频项目，还是只长期做教学。会操作软件，和能带着学员解决项目难题，完全是两回事。",
+            "citationId": "C18"
+          },
+          {
+            "stanceTag": "防坑实话",
+            "authorRole": "知乎问题实录 · @佑一老师教外语",
+            "point": "一、先选对软件：别一上来就啃高难度工具 零基础最忌讳直接上手专业级软件，容易打击信心。优先选易上手、教程多、功能够用的工具： 手机端：剪映（免费、模板多、操作简单，新手首选） 电脑端：剪映专业版、Premiere Rush 二、从安装…",
+            "citationId": "C20"
+          }
+        ],
+        "succeeded": [
+          {
+            "stanceTag": "防坑规矩",
+            "authorRole": "实战接单剪辑师 @墨紫",
+            "point": "客户根本不管你用剪映还是 PR，只看成片好不好看。动手前要来参考样片能少返工八成，一定收 50% 定金、先发粗剪对方向、说好免费只改 2 次。",
+            "citationId": "C3"
+          },
+          {
+            "stanceTag": "免费自学",
+            "authorRole": "零花费自学半年接副业的 @老陈说影视设计",
+            "point": "一分钱培训费没花，先用剪映找节奏感，再跟着 B 站免费课（GenJi、百万剪辑狮、oeasy）学会 PR，攒好免费无版权素材库，拿成套样片去谈单。",
+            "citationId": "C2"
+          },
+          {
+            "stanceTag": "坚持反馈",
+            "authorRole": "知乎答主 @三色设计（1 赞）",
+            "point": "只学会了 “点按钮”，不懂剪辑逻辑、节奏把控、音频处理、调色规范。还有人分不清剪映、PR、达芬奇各自适合什么场景，想学专业一点的内容，教程版本杂乱，新旧操作不一样，越学越乱。",
+            "citationId": "C9"
+          },
+          {
+            "stanceTag": "上手窍门",
+            "authorRole": "知乎答主 @知乎用户8vHoWl7I（1 赞）",
+            "point": "小红帽直播学院的六大课程模块中，短视频内容创作与平台运营并重，正是这个逻辑。3. 用真实项目替代“练手作品” 从“练手”到“接单”的关键一跃，是参与真实项目。",
+            "citationId": "C11"
+          },
+          {
+            "stanceTag": "过来人复盘",
+            "authorRole": "知乎问题实录 · @多吃亿口芝士",
+            "point": "问题：想学习视频剪辑，剪映和 PR 怎么选，学习路径怎么规划？给零基础一个清晰结论：优先剪映入门。",
+            "citationId": "C15"
+          },
+          {
+            "stanceTag": "跑通经验",
+            "authorRole": "知乎问题实录 · @正在加载",
+            "point": "先装剪映，剪一条30秒日常：分割、字幕、转场、配乐走一遍，先看自己能不能坐住。然后B站搜“PR入门”系统课，边看边剪；",
+            "citationId": "C19"
+          },
+          {
+            "stanceTag": "实操支招",
+            "authorRole": "知乎问题实录 · @知乎过来人答主",
+            "point": "而且第一次打开软件的时候还准备了教程来让你熟悉整个视频剪辑的步骤。这些是打开软件就能知道的，用了一阵子之后我还发现它的转场库和滤镜都超级丰富的，还能自动旁配音呢。",
+            "citationId": "C21"
+          },
+          {
+            "stanceTag": "坚持反馈",
+            "authorRole": "知乎问题实录 · @知乎过来人答主",
+            "point": "先从软件说起： 一.Pc端和Mac端怎么选主流的Pc端： windows可以选premiere（以下简称pr）vegas(操作简单)，达芬奇（调色），after effects，会声会影（简单）。",
+            "citationId": "C23"
+          },
+          {
+            "stanceTag": "上手窍门",
+            "authorRole": "知乎问题实录 · @知乎过来人答主",
+            "point": "做自媒体视频剪辑， 每天200 左右，新手小白也可以学会的入门操作，空余时间就可以做。如果你不想要自己出镜，但是想要有一个 赚钱的副业，那影视剪辑真的是一个很不错的选择。",
+            "citationId": "C26"
+          },
+          {
+            "stanceTag": "过来人复盘",
+            "authorRole": "知乎问题实录 · @知乎过来人答主",
+            "point": "本965打工人，用了一个月的时间，每天下班之后抽1~2个小时的时间学习。从一个pr功能区都分不清的小白，进化成了能熟练搞定特效、渲染等技能的剪辑小能手。",
+            "citationId": "C27"
+          },
+          {
+            "stanceTag": "跑通经验",
+            "authorRole": "知乎问题实录 · @知乎过来人答主",
+            "point": "从抖音、快手到B站、小红书，再到视频号，视频已经成为了人们生活中，获取资讯、信息、知识等内容的主要形式之一。",
+            "citationId": "C28"
+          },
+          {
+            "stanceTag": "实操支招",
+            "authorRole": "知乎问题实录 · @知乎过来人答主",
+            "point": "本965打工人，用了一个月的时间，每天下班之后抽1~2个小时的时间学习。从一个pr功能区都分不清的小白，进化成了能熟练搞定特效、渲染等技能的剪辑小能手。",
+            "citationId": "C29"
+          }
+        ]
+      },
+      "eraContrast": {
+        "earlyBonus": [
+          {
+            "yearLabel": "以前会软件就行",
+            "point": "早年会用 PR 基础拼接和加字幕，去闲鱼挂个链接就能靠软件门槛一单一单赚手工费。",
+            "citationId": "C5"
+          }
+        ],
+        "recentOneYear": [
+          {
+            "yearLabel": "现在看节奏和效率",
+            "point": "切停顿加字幕 AI 十几秒就干完了；现在得懂怎么帮客户突出卖点、前 3 秒留住人，再用 AI 把干活速度提上来。",
+            "citationId": "C4"
+          }
+        ]
+      }
+    },
+    "entryDecision": {
+      "suitableFor": [
+        "愿意先一分钱不花装好剪映，耐下心来照着模仿 5 条优质短视频看看自己坐不坐得住的人",
+        "想给自家小店、个人账号做视频，或者愿意琢磨怎么把产品拍吸引人而不只是当“字幕工”的人",
+        "能接受刚开始从百元左右基础口播单攒口碑，慢慢积累长期老客户的实在人"
+      ],
+      "unsuitableFor": [
+        "自己连一条 30 秒短片都没剪过，就准备掏一两万报名“包就业、包派单”培训班的人",
+        "觉得背熟快捷键就能拿高薪，完全不想看脚本和播放数据的人",
+        "在二手群接十几块钱苦力单还不事先谈好修改次数，白白耗光热情的人"
+      ],
+      "bridgePrompt": "决定不花冤枉钱、从免费实战开始？去 04 版定一份你的「剪映上手 → 攒样片」练习计划"
+    }
+  },
+  "enter": {
+    "knowledgeNodes": [
+      {
+        "id": "ve-k1",
+        "stage": "foundation",
+        "stageLabel": "第 1 步 · 免费试水",
+        "title": "装好剪映练熟「切、删、拼」三招，剪出第一条 30 秒短片",
+        "priority": "core_80",
+        "targetTags": [
+          "hobby",
+          "side_hustle",
+          "career"
+        ],
+        "budgetTags": [
+          "zero",
+          "paid"
+        ],
+        "estimatedMinutes": 30,
+        "microActionByTime": {
+          "10min": "装好剪映手机或电脑免费版，导进一段日常视频，练熟切掉停顿、删废镜头、拼起来导出 1080P。",
+          "30min": "拿手机对着窗边自然光拍 3 段稳当画面，试试一键识别字幕，再配首顺耳的背景音乐。",
+          "60min_plus": "独立剪完第 1 条 30–60 秒不拖沓的小短片，看看自己对着屏幕调细节半小时能不能坐得住。"
+        },
+        "citationIds": [
+          "C1",
+          "C14",
+          "C15",
+          "C17",
+          "C18",
+          "C19",
+          "C20",
+          "C21",
+          "C23",
+          "C25",
+          "C26"
+        ]
+      },
+      {
+        "id": "ve-k2",
+        "stage": "core_skill",
+        "stageLabel": "第 2 步 · 拆解模仿",
+        "title": "一帧帧拆看热门视频前 3 秒怎么抓人，按需补上 PR 基础",
+        "priority": "core_80",
+        "targetTags": [
+          "hobby",
+          "side_hustle",
+          "career"
+        ],
+        "budgetTags": [
+          "zero",
+          "paid"
+        ],
+        "estimatedMinutes": 50,
+        "microActionByTime": {
+          "10min": "找 1 条高赞探店或口播视频，把声音关掉拉进度条，数数前 10 秒切了几次画面、哪一秒进音乐。",
+          "30min": "把免费无版权视频和音效网站（Pexels、Pixabay、爱给网）存进收藏夹，建好分类文件夹。",
+          "60min_plus": "跟着 B 站免费入门课摸熟 PR 建序列、多轨对齐和随手按 Ctrl+S 保存，照着原样模仿剪出 1 条片子。"
+        },
+        "citationIds": [
+          "C2",
+          "C10",
+          "C14",
+          "C19",
+          "C23",
+          "C45"
+        ]
+      },
+      {
+        "id": "ve-k3",
+        "stage": "workflow",
+        "stageLabel": "第 3 步 · 攒作品集",
+        "title": "别拿随手拍凑数：照着商家真需求做出 3 条代表样片",
+        "priority": "core_80",
+        "targetTags": [
+          "side_hustle",
+          "career"
+        ],
+        "budgetTags": [
+          "zero",
+          "paid"
+        ],
+        "estimatedMinutes": 60,
+        "microActionByTime": {
+          "10min": "打开招聘软件搜本地「视频剪辑」，记下老板写得最多的 3 类活（比如知识口播、好物种草、门店实拍）。",
+          "30min": "试试用 AI 自动剪停顿气口，把一条普通口播粗剪的时间省下一半。",
+          "60min_plus": "按交活标准做出 3 条不同风格样片（口播+种草+门店节奏片），传到网盘或主页当你的敲门砖。"
+        },
+        "citationIds": [
+          "C7",
+          "C8",
+          "C9",
+          "C13",
+          "C16",
+          "C18",
+          "C19",
+          "C20",
+          "C33",
+          "C38",
+          "C45"
+        ]
+      },
+      {
+        "id": "ve-k4",
+        "stage": "delivery",
+        "stageLabel": "第 4 步 · 接一手单",
+        "title": "绕开二手压价群：记住「收定金 + 先看粗剪 + 限改 2 次」",
+        "priority": "elective",
+        "targetTags": [
+          "side_hustle",
+          "career"
+        ],
+        "budgetTags": [
+          "zero",
+          "paid"
+        ],
+        "estimatedMinutes": 30,
+        "microActionByTime": {
+          "10min": "在备忘录存好接单必问 5 句话：发哪用、有没有参考片、多长、哪天要、免费最多改 2 次。",
+          "30min": "在小红书发一条「剪辑前后对比」样片，或者问问身边开店做自媒体的熟人需不需要帮忙剪片。",
+          "60min_plus": "按标准流程跑通第一单：收一半定金 → 先发没加花哨特效的粗剪定方向 → 确认无误再精修收尾款。"
+        },
+        "citationIds": [
+          "C3",
+          "C4",
+          "C12",
+          "C17",
+          "C18",
+          "C27",
+          "C28",
+          "C29",
+          "C32",
+          "C36",
+          "C37"
+        ]
+      }
+    ],
+    "customizerRules": {
+      "icebreakerTemplate": "各位前辈好！我是{levelLabel}，每周能抽出{weeklyHours}小时练习，预算在{budgetLabel}，学剪辑主要是想{goalLabel}。看完知乎上的避坑经验后，我准备不花冤枉钱报班，先从「{firstCoreNode}」练起，想请教现在准备第一份作品集最建议优先练哪类视频？"
+    },
+    "domesticTools": [
+      {
+        "name": "剪映专业版（电脑端 / 手机端）",
+        "domesticAccess": "国内官方直连下载，基础剪辑与自动字幕免费",
+        "pricingTier": "freemium",
+        "difficulty": "低（新手首选“自动挡”）",
+        "bestFor": "零基础快速上手短视频口播、智能切气口、自动识别字幕与日常快速成片",
+        "recommendedForBudget": [
+          "zero",
+          "paid"
+        ],
+        "officialUrl": "https://www.capcut.cn",
+        "citationIds": [
+          "C1",
+          "C3",
+          "C15",
+          "C19",
+          "C20"
+        ]
+      },
+      {
+        "name": "DaVinci Resolve（达芬奇免费版）",
+        "domesticAccess": "官方中文站直连下载，核心剪辑与专业调色版完全免费",
+        "pricingTier": "free",
+        "difficulty": "中高（需电脑配置支撑）",
+        "bestFor": "预算有限但追求商业级画面调色质感与多合一后期流程的进阶学习者",
+        "recommendedForBudget": [
+          "zero",
+          "paid"
+        ],
+        "officialUrl": "https://www.blackmagicdesign.com/cn/products/davinciresolve",
+        "citationIds": [
+          "C2",
+          "C3",
+          "C19",
+          "C20",
+          "C23",
+          "C27",
+          "C29",
+          "C31"
+        ]
+      },
+      {
+        "name": "Adobe Premiere Pro (PR)",
+        "domesticAccess": "官方中国区支持，企业招聘与商业长片通用标配",
+        "pricingTier": "paid",
+        "difficulty": "中（谨记勤按保存防丢工程）",
+        "bestFor": "对接企业全职岗位、多轨道复杂商业宣传片及与 AE/PS 协同工作流",
+        "recommendedForBudget": [
+          "paid"
+        ],
+        "officialUrl": "https://www.adobe.com/cn/products/premiere.html",
+        "citationIds": [
+          "C2",
+          "C3",
+          "C10",
+          "C19",
+          "C20",
+          "C21",
+          "C27",
+          "C28",
+          "C29"
+        ]
+      },
+      {
+        "name": "即梦 AI（AIGC 画面与短剧生成辅助）",
+        "domesticAccess": "国内字节生态直连可用",
+        "pricingTier": "freemium",
+        "difficulty": "低至中",
+        "bestFor": "缺乏实拍条件时辅助生成电商场景素材或制作 AI 漫剧画面",
+        "recommendedForBudget": [
+          "zero",
+          "paid"
+        ],
+        "officialUrl": "https://jimeng.jianying.com",
+        "citationIds": [
+          "C7",
+          "C16",
+          "C18",
+          "C19",
+          "C33",
+          "C38",
+          "C45"
+        ]
+      }
+    ],
+    "slangAndCases": {
+      "slang": [
+        {
+          "term": "粗剪确认（方向确认）",
+          "plainMeaning": "拿到素材先不加炫酷特效和调色，快速拼出骨架发给甲方确认节奏与内容顺序，是避免整片推翻重做的保命步骤。",
+          "contextQuote": "粗剪确认这一步千万别省。很多新手直接出成片，客户说“感觉不对”，你只能从头来过。",
+          "citationIds": [
+            "C3"
+          ]
+        },
+        {
+          "term": "切气口",
+          "plainMeaning": "在口播视频里把说话人换气、停顿、“嗯啊”口头禅的空白帧剪掉，让信息密度紧凑不拖沓，现可由 AI 辅助提速。",
+          "contextQuote": "剪映的自动字幕、AI 混剪模板、批量出片工具，让“会套模板就能出片”成为常态。",
+          "citationIds": [
+            "C4",
+            "C7"
+          ]
+        },
+        {
+          "term": "二手转包单",
+          "plainMeaning": "甲方原本给一两百元一条的预算，被派单群群主、中间商层层抽成后丢给新手执行的低价单，往往报价极低且改稿极多。",
+          "contextQuote": "最开始甲方可能给一两百一条，经过两三层转手，到执行者手上就剩 15。",
+          "citationIds": [
+            "C4",
+            "C12"
+          ]
+        }
+      ],
+      "benchmarks": [
+        {
+          "nameOrWork": "商业剪辑从谈价、收定金到“先看粗剪+限改2次”接单实录（@墨紫）",
+          "whyLearn": "把新手最怕的谈钱、防跑单、防没完没了改稿拆成了能直接照做的 4 个步骤",
+          "zhihuUrl": "https://zhuanlan.zhihu.com/p/2081044572998783541?utm_medium=openapi_platform&utm_source=b38f6831b176",
+          "citationIds": [
+            "C3"
+          ]
+        },
+        {
+          "nameOrWork": "零花费自学 6 个月 B 站 4 套免费课与无版权素材站清单（@老陈说影视设计）",
+          "whyLearn": "按入门→混剪→PR进阶排好了免费课表，直接帮你省下一两万培训费",
+          "zhihuUrl": "https://zhuanlan.zhihu.com/p/2055004085498255233?utm_medium=openapi_platform&utm_source=b38f6831b176",
+          "citationIds": [
+            "C2"
+          ]
+        }
+      ]
+    },
+    "directExits": {
+      "learn": {
+        "zhihuPriority": [
+          {
+            "title": "新手该从何开始学习视频剪辑呢? - 知乎",
+            "url": "https://www.zhihu.com/question/329154288/answer/2047702601244881741?utm_medium=openapi_platform&utm_source=b38f6831b176",
+            "citationId": "C1"
+          },
+          {
+            "title": "零基础自学剪辑6个月,我靠免费资源实现副业月入5000+(软件+教程+素材全汇总) - 知乎",
+            "url": "https://zhuanlan.zhihu.com/p/2055004085498255233?utm_medium=openapi_platform&utm_source=b38f6831b176",
+            "citationId": "C2"
+          },
+          {
+            "title": "零基础想做短视频剪辑和AI短剧,到底该从哪开始?一个过来人的完整路线 - 知乎",
+            "url": "https://zhuanlan.zhihu.com/p/2079967766119968981?utm_medium=openapi_platform&utm_source=b38f6831b176",
+            "citationId": "C10"
+          }
+        ],
+        "externalToolSupplement": [
+          {
+            "title": "去知乎搜：剪映专业版与 PR 零基础实操技巧合集",
+            "note": "遇到快捷键或调色卡壳时，随搜随查很方便",
+            "url": "https://www.zhihu.com/search?type=content&q=%E5%89%AA%E6%98%A0%E4%B8%93%E4%B8%9A%E7%89%88%20PR%20%E9%9B%B6%E5%9F%BA%E7%A1%80%E6%95%99%E7%A8%8B"
+          }
+        ]
+      },
+      "community": {
+        "zhihuCirclesAndCreators": [
+          {
+            "type": "知乎热议问题",
+            "title": "想问问大家都是怎么学视频剪辑的(本人什么也不懂)?",
+            "url": "https://www.zhihu.com/question/1915472619215524642",
+            "note": "纯新手求助帖，看看同路人是怎么零基础摸上手的"
+          },
+          {
+            "type": "知乎热议问题",
+            "title": "剪辑初学者如何开始学习视频剪辑？",
+            "url": "https://www.zhihu.com/question/22457234",
+            "note": "高关注剪辑入门问答，适合带着自己的目标去提问"
+          },
+          {
+            "type": "知乎热议问题",
+            "title": "视频剪辑软件有什么推荐的吗？",
+            "url": "https://www.zhihu.com/question/9130179188",
+            "note": "软件选型讨论区，对照看看你的电脑配置适合装哪款"
+          }
+        ]
+      },
+      "applyAndEarn": [
+        {
+          "title": "新手接活避坑：5 种接单路子对比与第一单去哪找",
+          "purpose": "看清熟人单、小红书发样片获客跟二手群抽成的真实差距",
+          "entryUrl": "https://zhuanlan.zhihu.com/p/2098150818109310362?utm_medium=openapi_platform&utm_source=b38f6831b176",
+          "ruleCitationId": "C12"
+        },
+        {
+          "title": "接活防白干规矩：收 50% 定金、先看粗剪与最多免费改 2 次",
+          "purpose": "接第一单前先读一遍，守住底线不被客户无限折腾",
+          "entryUrl": "https://zhuanlan.zhihu.com/p/2081044572998783541?utm_medium=openapi_platform&utm_source=b38f6831b176",
+          "ruleCitationId": "C3"
+        }
+      ]
+    }
+  },
+  "citations": {
+    "C1": {
+      "id": "C1",
+      "title": "新手该从何开始学习视频剪辑呢? - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/2047702601244881741?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "稼轩",
+      "authorBadge": "",
+      "publishedAt": "2026-06-09",
+      "updatedAt": "2026-06-09",
+      "upvotes": 19,
+      "comments": 4,
+      "authorityLabel": "知乎回答 · 权威度 L4",
+      "excerpt": "新手别一上来就把剪辑看得比登天还难。剪辑这事儿，就像煮泡面，先烧水，再放面饼，最后加调料包。咱们一步一步来。 第一步：选个趁手的家伙事儿。 别一上来就挑战专业软件，什么PR、达芬奇，那是米其林大厨用的。新手就用“剪映”，手机电脑都有，免费还简单。里面全是现成的模板和特效，你跟玩美颜相机一样，点一点就行。好比学车先开自动挡，别直接碰手动挡。 第二步：学会最基础的三个动作。 打开软件，导入一段视频。 就练三招：切（把不要的部分剪掉）、删（把切出来的…",
+      "contentId": "6472583109367578137",
+      "contentType": "Answer"
+    },
+    "C2": {
+      "id": "C2",
+      "title": "零基础自学剪辑6个月,我靠免费资源实现副业月入5000+(软件+教程+素材全汇总) - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2055004085498255233?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "老陈说影视设计",
+      "authorBadge": "",
+      "publishedAt": "2026-06-29",
+      "updatedAt": "2026-06-29",
+      "upvotes": 6,
+      "comments": 12,
+      "authorityLabel": "知乎专栏 · 权威度 L4",
+      "excerpt": "优点：行业专业剪辑标配，可无缝联动AE、PS、AU等Adobe全家桶，插件资源丰富，支持全流程精细化视频制作，是商业接单、全职剪辑的主流工具。 缺点：界面繁杂，新手入门有一定难度；无自动保存功能，操作不当容易丢失工程文件，需要养成手动保存的习惯。 3. Final Cut Pro（Mac专属） 优点：苹果端专属剪辑软件，界面简洁清爽，运行流畅不卡顿，支持实时自动保存，适配所有苹果设备，剪辑效率极高。 缺点：设备限制严重，仅支持Mac电脑使用；关…",
+      "contentId": "8312793268265330733",
+      "contentType": "Article"
+    },
+    "C3": {
+      "id": "C3",
+      "title": "做视频剪辑接单能赚到钱吗? - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2081044572998783541?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "墨紫",
+      "authorBadge": "",
+      "publishedAt": "2026-09-09",
+      "updatedAt": "2026-09-09",
+      "upvotes": 3,
+      "comments": 0,
+      "authorityLabel": "知乎专栏 · 权威度 L3",
+      "excerpt": "软件 适合场景 学习成本 剪映（电脑版） 短视频、口播、Vlog 最低 Premiere Pro 商业项目、长视频 中高 Final Cut Pro Mac 用户、效率优先 中等 DaVinci Resolve 调色需求、预算有限（免费版够用） 中高 我的实际选择：日常短视频用剪映电脑版，出活快；商业项目用 Premiere，客户觉得”专业”。 一个真相：客户不在乎你用什么软件，只在乎成品好不好看。 你用剪映做出来的东西，只要质量到位，报价一样…",
+      "contentId": "-500941222615108093",
+      "contentType": "Article"
+    },
+    "C4": {
+      "id": "C4",
+      "title": "视频剪辑当副业怎么样? - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/2099553780526331895?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "得客有道",
+      "authorBadge": "",
+      "publishedAt": "2026-10-30",
+      "updatedAt": "2026-10-30",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎回答 · 权威度 L3",
+      "excerpt": "先说一个观察：想靠纯手工剪辑在接单群里稳定接活，2026 年比前几年难了不止一点。 不是唱衰。在这个行业里摸爬几年，我见过刚学完剪映就兴冲冲去接单的新人，也见过不少为找靠谱视频服务反复踩坑的商家。今天把两边的真实情况都摆一摆，不管你是想做副业接单，还是正在找短视频代拍剪服务，都能有个参照。 一、个人接单的真实生态：价格被什么打穿了 上周在一个剪辑接单群里，看到一条 60 秒口播视频，报价压到了 15 块钱。 什么概念？花两个小时剪一条，时薪不到…",
+      "contentId": "-6239782028530063387",
+      "contentType": "Answer"
+    },
+    "C5": {
+      "id": "C5",
+      "title": "自学视频剪辑接单能实现稳定收入吗? - 知乎",
+      "url": "https://www.zhihu.com/question/2009902896473474697/answer/2048168526079436620?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "谷哥plus",
+      "authorBadge": "",
+      "publishedAt": "2026-06-10",
+      "updatedAt": "2026-06-10",
+      "upvotes": 1,
+      "comments": 0,
+      "authorityLabel": "知乎回答 · 权威度 L4",
+      "excerpt": "很难，你思维还停留在学Ae、PR这条路，我见过太多人走这条路了：学完剪映、PR入门，去闲鱼、猪八戒挂“视频剪辑50元起”，前两个月还能接到几单，第三个月发现同行报价30，还包改三遍，然后就会遇到有甲方半夜发给你：就加个LOGO，五分钟的事吧。 这种\"剪辑接单\"，本质上是把自己卖成按时计价的体力工。人会累，单价有天花板，客户还不稳定。今天爆单下个月可能一周没动静。这跟\"稳定收入\"四个字，其实是反着来的。 但你要是因为这个就觉得\"剪辑没出路\"，又走…",
+      "contentId": "-8767490025328716800",
+      "contentType": "Answer"
+    },
+    "C6": {
+      "id": "C6",
+      "title": "剪辑视频需要报线下班学习吗? - 知乎",
+      "url": "https://www.zhihu.com/question/1921221107148653294/answer/2103516176043327979?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "鸡毛飞上天",
+      "authorBadge": "",
+      "publishedAt": "2026-11-10",
+      "updatedAt": "2026-11-10",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎回答 · 权威度 L2",
+      "excerpt": "很多外行有一个巨大的误区：以为学会了 Premiere、达芬奇、三维建模，自己就是“影视剪辑师”了。 大错特错。剪辑软件只是笔，会不会写文章全靠大脑。 真正值钱的影视剪辑技术，核心是三样东西： 1.戏剧结构与节奏感：知道情绪在哪个点该收、哪个点该放，这需要几十万个小时的阅片量和生活沉淀； 2.素材消化能力：现场导演拍了几百个小时的废素材扔给你，你能不能在脑子里迅速搭建出一条故事线； 3.行业资源与人脉圈子：国内真正的院线电影、头部剧集剪辑圈子极…",
+      "contentId": "2971824827210802127",
+      "contentType": "Answer"
+    },
+    "C7": {
+      "id": "C7",
+      "title": "2026年学AI短视频剪辑有前途吗?副业月入过万的真实路径 - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2063634850737811781?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "一乐数智",
+      "authorBadge": "",
+      "publishedAt": "2026-07-23",
+      "updatedAt": "2026-07-23",
+      "upvotes": 2,
+      "comments": 0,
+      "authorityLabel": "知乎专栏 · 权威度 L3",
+      "excerpt": "方向四：AI漫剧/短剧制作（2026年新风口） 做什么：用AI工具（Midjourney/SD/ComfyUI）生成画面，配合剪辑做成AI漫剧或AI短剧。可以做自己的账号，也可以接代制作。 收入：自己做账号，粉丝起来后广告+流量分成月入5000-30000+；接代制作，每分钟200-500元。 这是2026年增长最快的新方向。一乐AI教育的AIGC漫剧/短视频全案大师班就专门覆盖了这个赛道。 方向五：企业抖音/视频号代运营（收入最稳定） 做什么…",
+      "contentId": "5009714296062576559",
+      "contentType": "Article"
+    },
+    "C8": {
+      "id": "C8",
+      "title": "业余时间做视频剪辑接单靠谱吗?新手副业真实收入揭秘 - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2078506886391977859?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "深圳互联网达人",
+      "authorBadge": "深圳互联网从业者，通过知乎分享我的日常点滴",
+      "publishedAt": "2026-09-02",
+      "updatedAt": "2026-09-02",
+      "upvotes": 1,
+      "comments": 0,
+      "authorityLabel": "知乎专栏 · 权威度 L3",
+      "excerpt": "最近后台经常收到很多小伙伴的私信，问我：普通人业余做视频剪辑接单到底靠不靠谱？新手零基础能不能入行？真实收入到底有多少？ 每次看到这些问题，都特别有感触，瞬间想起我当初纠结转行、摸索副业的那段日子。踩过无数坑、避过很多雷，从零基础小白到成功转行、稳定接单，一路摸爬滚打走了过来。 今天静下心写这篇干货，不吹不捧、不营销不引流，纯粹以一个剪辑培训机构毕业、成功转行+长期副业接单的过来人身份，把最真实的行业现状、新手收入、避坑经验全部分享出来，给想做…",
+      "contentId": "-7164403022342716465",
+      "contentType": "Article"
+    },
+    "C9": {
+      "id": "C9",
+      "title": "做副业,视频剪辑靠谱么? - 知乎",
+      "url": "https://www.zhihu.com/question/12908867085/answer/2104285541407707668?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "三色设计",
+      "authorBadge": "学设计剪辑，练就一技之长",
+      "publishedAt": "2026-11-12",
+      "updatedAt": "2026-11-12",
+      "upvotes": 1,
+      "comments": 0,
+      "authorityLabel": "知乎回答 · 权威度 L2",
+      "excerpt": "网上的教程大多是碎片化的：今天教一个转场，明天教一个字幕技巧，跟着一步一步点，能做出一条视频，可换一条素材就不知道怎么下手。只学会了 “点按钮”，不懂剪辑逻辑、节奏把控、音频处理、调色规范。还有人分不清剪映、PR、达芬奇各自适合什么场景，想学专业一点的内容，教程版本杂乱，新旧操作不一样，越学越乱。 更现实的一点，本地不少做实体的朋友，需求和网上通用教程并不匹配。衡水这边很多客户拍的是工厂生产线、家装工地、农产品实拍、门店日常，这类内容和网上剧情…",
+      "contentId": "-1861287074929835101",
+      "contentType": "Answer"
+    },
+    "C10": {
+      "id": "C10",
+      "title": "零基础想做短视频剪辑和AI短剧,到底该从哪开始?一个过来人的完整路线 - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2079967766119968981?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "zhiU4dZ4agG",
+      "authorBadge": "",
+      "publishedAt": "2026-09-06",
+      "updatedAt": "2026-09-06",
+      "upvotes": 1,
+      "comments": 1,
+      "authorityLabel": "知乎专栏 · 权威度 L3",
+      "excerpt": "先说结论：零基础学短视频剪辑和AI短剧，最大的障碍不是\"难\"，而是\"不知道学什么、按什么顺序学、怎么才算学会\"。 我自己就是从完全零基础走过来的，从连PR界面都不认识，到能独立接单、做商业IP、出AI漫剧，中间走了不少弯路。 把我的学习路线整理出来，希望对想入行的朋友有帮助。 一、先搞清楚要学什么，别一上来就装软件 很多人第一步就错了——急着装PR、找教程，结果学了一堆操作，还是不知道怎么做出一条完整的片子。 正确的第一步是先建立认知：短视频制…",
+      "contentId": "-7524783918744977569",
+      "contentType": "Article"
+    },
+    "C11": {
+      "id": "C11",
+      "title": "长沙零基础学剪视频从哪开始,新手入门到接单路线全解析 - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2101251767438788278?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "知乎用户8vHoWl7I",
+      "authorBadge": "",
+      "publishedAt": "2026-11-04",
+      "updatedAt": "2026-11-04",
+      "upvotes": 1,
+      "comments": 0,
+      "authorityLabel": "知乎专栏 · 权威度 L3",
+      "excerpt": "只会剪不会看数据，接单天花板很低。真正有竞争力的剪辑者，懂得完播率、互动率、转化路径这些指标意味着什么，能反过来指导剪辑决策。这也是系统化新媒体培训和纯软件教学的区别——课程会把“平台运营与流量转化”作为独立模块，让学员理解视频不只是“剪出来”，更是“投出去、跑起来”。小红帽直播学院的六大课程模块中，短视频内容创作与平台运营并重，正是这个逻辑。 3. 用真实项目替代“练手作品” 从“练手”到“接单”的关键一跃，是参与真实项目。在长沙，部分新媒体…",
+      "contentId": "-5107246805429805051",
+      "contentType": "Article"
+    },
+    "C12": {
+      "id": "C12",
+      "title": "短视频剪辑接单,新手第一单从哪里来? - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2098150818109310362?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "搬运商圈",
+      "authorBadge": "",
+      "publishedAt": "2026-10-26",
+      "updatedAt": "2026-10-26",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎专栏 · 权威度 L3",
+      "excerpt": "学了短视频剪辑接不到单？新手接单的5个渠道和避坑指南。 正文： 现在很多人学了Pr、剪映，想接剪辑单赚外快，但发现一个问题：技术学会了，客户在哪？ 今天就把新手接单的完整路径拆给你看。 一、先搞清楚：剪辑一单多少钱？ 不同类型的剪辑单价： ・口播视频（剪映套模板）：50-150元/条 ・探店短视频（加字幕、转场）：100-300元/条 ・产品种草视频（有配乐、特效）：200-500元/条 ・婚礼/活动剪辑（精剪）：800-2000元/场 新手接…",
+      "contentId": "868365496610698996",
+      "contentType": "Article"
+    },
+    "C13": {
+      "id": "C13",
+      "title": "学完视频剪辑月薪 5K-10K?深圳这所传媒学院毕业率 95% - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2088195737205188447?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "摄影摄像龙学长",
+      "authorBadge": "摄影摄像、短视频剪辑、影视后期制作、主播打造，新媒体运营等。",
+      "publishedAt": "2026-09-29",
+      "updatedAt": "2026-09-29",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎专栏 · 权威度 L2",
+      "excerpt": "刷短视频的时候，经常看到有人说学剪辑就能轻松入行。不少待业的朋友、工厂转行的年轻人，还有想做副业的宝妈，都在打听这个行业真实收入。 网上说法很乱。有人说剪辑岗位缺口很大，上手就能拿高薪；也有人吐槽学完找不到合适工作，学完只能接低价小单。到底深圳视频剪辑岗位真实薪资是什么水平，零基础学习后，能不能顺利走上相关岗位？ 整理了猎聘、智联、职友集近一年深圳地区剪辑岗位数据，57.5% 的视频剪辑岗位薪资落在 6K-10K 区间，应届生入门薪资普遍在 5…",
+      "contentId": "389491229431663582",
+      "contentType": "Article"
+    },
+    "C14": {
+      "id": "C14",
+      "title": "如何学习剪辑和拍摄?学拍视频剪辑去哪里学? - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2053540319992477584?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "陈阅视觉",
+      "authorBadge": "已认证机构号",
+      "publishedAt": "2026-06-25",
+      "updatedAt": "2026-06-25",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎专栏 · 权威度 L4",
+      "excerpt": "刷短视频时看到别人拍的Vlog探店产品展示片，画面流畅节奏带感，你是不是也想学，可我连相机都没摸过，剪映和PR哪个先学，到底去哪儿学才不踩坑? 别急，这篇文章把视频拍摄加剪辑的学习路径，以及零基础去哪学一次给你讲清楚。 一，拍视频和剪辑到底要学什么? 很多人以为学剪辑就是学软件按钮在哪，其实真正值钱的是全流程能力。 拍摄端，构图与景别，自然光与简易布光，手机相机参数，运镜手法推拉摇移跟，脚本与分镜基础。 剪辑端，素材整理与粗剪，转场与节奏，字幕…",
+      "contentId": "-2967692251962783305",
+      "contentType": "Article"
+    },
+    "C15": {
+      "id": "C15",
+      "title": "零基础学视频剪辑,先学剪映还是 PR?南京线下学习参考 - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2101645690275480759?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "多吃亿口芝士",
+      "authorBadge": "",
+      "publishedAt": "2026-11-05",
+      "updatedAt": "2026-11-05",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎专栏 · 权威度 L2",
+      "excerpt": "问题：想学习视频剪辑，剪映和 PR 怎么选，学习路径怎么规划？ 给零基础一个清晰结论：优先剪映入门。剪映上手门槛低，可以快速完成一条完整短视频，帮你理解剪辑的基础逻辑：音频、字幕、转场、节奏。等你可以稳定产出成片之后，再学习 PR，处理复杂度更高的宣传片、长视频项目。 剪辑学习不止软件，还要学习镜头语言、节奏把控、调色思路、短视频脚本拆解。软件只是工具，剪辑思维才是核心。 上元教育河西万达校区视频剪辑课程，在建邺河西万达，课程遵循剪映→PR 进…",
+      "contentId": "8009229173724517908",
+      "contentType": "Article"
+    },
+    "C16": {
+      "id": "C16",
+      "title": "下班后做AI短视频剪辑副业:三个普通人的真实收入实录 - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2064438208079853148?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "五一小霸王",
+      "authorBadge": "ylsz1818",
+      "updatedAt": "2026-07-25",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎专栏 · 赞同 0",
+      "excerpt": "发展过程：他发现 AI 工具最大的便利是不需要费劲找素材了——想要的场景直接 AI 生成。以前一个产品视频可能要 2 小时（找素材+剪辑），现在 40 分钟搞定。效率提升后他开始同时接多个商家的单。 现在收入：下班后和周末做，月收入 5000-8000，好的时候能过万。他说：没想着靠这个发财，但它让我不用担心哪天工厂裁员了怎么办。「 案例三：小薇，28 岁，全职妈妈，做 AI 漫剧账号 背景：宝宝一岁半，全职在家带娃。以前做过平面设计，有一些审…",
+      "contentId": "5593955782198897849",
+      "contentType": "Article"
+    },
+    "C17": {
+      "id": "C17",
+      "title": "学视频剪辑到底好不好就业?2026年行业现状+薪资水平一次性说清‌ - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2077444909460726259?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "深圳市好青春教育",
+      "authorBadge": "深圳好青春教育资深剪辑授课老师，深耕影视后期/短视频剪辑培训多年，懂行业内幕、熟知机构套路，真诚客观、不营销、只讲真话，帮普通人避坑学剪辑。",
+      "updatedAt": "2026-08-30",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎专栏 · 赞同 0",
+      "excerpt": "入行视频剪辑的纠结与选择 咱好多普通人，特别是零基础的，心里都憋着一股劲儿，想入行视频剪辑，但这第一步培训班的选择就把人难住了。既要学软件的操作，又得有商业项目实操练手，还心心念念着以后能接单赚钱或者找个好工作。我也经历过这纠结的阶段，所以今天就给大家好好整理一下深圳市好青春教育的这套视频剪辑课程，包括大纲、周期、特点啥的，给大家做个参考。 视频剪辑岗位的市场现状 现在视频剪辑岗位的市场需求那是相当大，企业对学历和过往工作经历的门槛相对来说比较…",
+      "contentId": "-8243513783686500540",
+      "contentType": "Article"
+    },
+    "C18": {
+      "id": "C18",
+      "title": "零基础想开始学习视频剪辑,应该从何处着手? - 知乎",
+      "url": "https://www.zhihu.com/question/1954218355151054711/answer/2099095590739129228?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "技能培训业内观察",
+      "authorBadge": "",
+      "updatedAt": "2026-10-29",
+      "upvotes": 1,
+      "comments": 0,
+      "authorityLabel": "知乎回答 · 赞同 1",
+      "excerpt": "只会一步步教你点软件按钮，偏向纯软件教学；有实战经验的老师，会从头到尾讲完整项目，前期拍摄、素材整理、客户改稿思路、成片交付都会讲到。试听可以主动问一些实际项目问题，看老师怎么解答。 3. 问问老师过往项目经历。 之前是独立承接宣传片、短视频项目，还是只长期做教学。会操作软件，和能带着学员解决项目难题，完全是两回事。 4. 多看普通学员的作品。 别只看少数尖子生的成片，大部分普通学员做出来的片子，才更能反映老师的教学和实战水平。 二、佛山地区可…",
+      "contentId": "-8593126814750482866",
+      "contentType": "Answer"
+    },
+    "C19": {
+      "id": "C19",
+      "title": "对剪辑视频挺感兴趣的,但不知道从哪里开始学? - 知乎",
+      "url": "https://www.zhihu.com/question/2001109678202038225/answer/2105594826834158929?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "正在加载",
+      "authorBadge": "",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎回答 · 赞同 0",
+      "excerpt": "先装剪映，剪一条30秒日常：分割、字幕、转场、配乐走一遍，先看自己能不能坐住。 然后B站搜“PR入门”系统课，边看边剪；再拆解喜欢的短片，模仿节奏和转场；最后坚持每周出片，攒作品。 别一上来就买课，免费资源入门足够。 如果自学卡在没人改作业、缺项目实战，再考虑系统面授。 西安新锐有拍剪课，面授+实战，零基础也能跟，可以作为一个试听对比选项，先去感受下节奏再决定。 核心还是多剪多练。",
+      "contentId": "8277175722009443962",
+      "contentType": "Answer"
+    },
+    "C20": {
+      "id": "C20",
+      "title": "零基础也能学会的视频剪辑,从软件安装到成片一步到位 - 知乎",
+      "url": "https://zhuanlan.zhihu.com/p/2018747244338262502?utm_medium=openapi_platform&utm_source=b38f6831b176",
+      "authorName": "佑一老师教外语",
+      "authorBadge": "佑一工作室 专注外语学习 英/日/韩/德/法/西/小语种分享",
+      "updatedAt": "2026-03-21",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎专栏 · 赞同 0",
+      "excerpt": "很多人想入门视频剪辑，却总被 “软件复杂”“需要专业基础”“学不会” 劝退。其实视频剪辑并没有那么玄乎，零基础完全可以学会，只要找对方法，从软件安装到最终出片，一步一步跟着走，就能做出完整的作品。 一、先选对软件：别一上来就啃高难度工具 零基础最忌讳直接上手专业级软件，容易打击信心。优先选易上手、教程多、功能够用的工具： 手机端：剪映（免费、模板多、操作简单，新手首选） 电脑端：剪映专业版、Premiere Rush 二、从安装到新建项目：第一…",
+      "contentId": "-5815413124863468303",
+      "contentType": "Article"
+    },
+    "C21": {
+      "id": "C21",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/3521461308",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "新手当然要从简单的工具开始学，这样比较容易上手也比较容易出结果。 1.视频剪辑神手地址直达>> www.pdf365.cn/foxit-clip/ 这个工具的布局简单，主要就分为三个部分，预览框、轨道框、明细框。而且第一次打开软件的时候还准备了教程来让你熟悉整个视频剪辑的步骤。这些是打开软件就能知道的，用了一阵子之后我还发现它的转场库和滤镜都超级丰富的，还能自动旁配音呢。 2.视频合并工具地址直达>> www.foxitsoftware.cn/…",
+      "contentId": "3521461308",
+      "contentType": "Answer"
+    },
+    "C22": {
+      "id": "C22",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/1529106810",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "上班狗，早九晚八，也是新媒体运营。目前去剪辑视频试试水，这个就当是记录贴吧~ 2020.10.17 好看视频，抖音，西瓜视频，均有发布。 2020.10.24更 百家号需要度过转正才可以有收益，头条和企鹅号，没有这些要求。目前正在度过转正期，0收益中。 2020.10.25 更新 昨天在头条写了三篇稿子，收益0.74元，视频播放量不多。之前一万的播放量大概是3元。 目前百家号还在新手期，且同样的稿子，推荐和阅读数量都比较少。 百家号转正比较…",
+      "contentId": "1529106810",
+      "contentType": "Answer"
+    },
+    "C23": {
+      "id": "C23",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/1336653027",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "很多人都有一个剪辑的想法，却不知道怎么开始那临门一脚。这篇回答是先行篇之后会在此后面慢慢补充剪辑知识。 1.先知道用什么工具剪辑 2.学习怎么用工具剪辑 3.模仿模仿模仿 言归正传。先从软件说起： 一.Pc端和Mac端怎么选主流的Pc端： windows可以选premiere（以下简称pr）vegas(操作简单)，达芬奇（调色），after effects，会声会影（简单）。 主流的Mac端：Final Cut Pro (苹果亲儿子)，达芬奇（…",
+      "contentId": "1336653027",
+      "contentType": "Answer"
+    },
+    "C24": {
+      "id": "C24",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/2318460726",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "2021年，一年下来，总的赚了60个w，最高一个月收入16个w，所以回答这个问题，还是有点小资格的。 仅代表自己收入第一个项目，2021年，大概做了半年，收入26个w 第二个项目，做了大半年，2021年，一共30个w，目前每个月可以给我带来几万块吧，稳定的。 如果只是1个项目刚好做起来，可能是运气，但是多个项目反复成功，你应该相信，背后一定是有成熟的 方法论 在支撑的，主要跟大家分享2点，内容不多，但是绝对有收获，耐心看完。 …",
+      "contentId": "2318460726",
+      "contentType": "Answer"
+    },
+    "C25": {
+      "id": "C25",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/3523273991",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "剪辑思维大家已经讲了很多，那我就分享一下工具吧，一些适合新手的剪辑软件。 一、视频基础工具地址： www.foxitsoftware.cn/video-converter/ 如果你对剪辑完全不了解，可以先用这款来联系分割和合并以及其他的一些基础剪辑功能，主要是操作很简单，但是能够让你锻炼一下剪辑思维。如果你需要做一些批量的简单工作，也可以用这个来进行处理。但是如果你有基础了，我更建议你用下面的那款工具。 二、视频进阶工具地址： www.pdf3…",
+      "contentId": "3523273991",
+      "contentType": "Answer"
+    },
+    "C26": {
+      "id": "C26",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/2214161121",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "做自媒体视频剪辑， 每天200 左右，新手小白也可以学会的入门操作，空余时间就可以做。如果你不想要自己出镜，但是想要有一个 赚钱的副业，那影视剪辑真的是一个很不错的选择。2020年最赚钱的项目莫过于自媒体，疫情的时候很多人呆在家里，发展自己的副业，很多上班族也转到了线上，没有办法需要生活、房贷、车贷压的现在的年轻人喘不过气来。 学习自媒体影视剪辑，靠着业余的时间用 一部手机来进行操作，方法得当一个月轻松7000…",
+      "contentId": "2214161121",
+      "contentType": "Answer"
+    },
+    "C27": {
+      "id": "C27",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/2641730897",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "本965打工人，用了一个月的时间，每天下班之后抽1~2个小时的时间学习。 从一个pr功能区都分不清的小白，进化成了能熟练搞定特效、渲染等技能的剪辑小能手。开始接单赚钱，刚开始赚的少一点，一单赚个100块钱左右。 现在技能上来了，利用晚上1~2个小时+周末的空闲时间剪剪片子，一个月赚个七八千没有问题。 重点是剪辑真的不难学，现在学习剪辑，就像十几年前的人当初学习Word一样！ 想要靠剪辑赚钱的朋友，可以看看这个免费的剪…",
+      "contentId": "2641730897",
+      "contentType": "Answer"
+    },
+    "C28": {
+      "id": "C28",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/2213311756",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "从抖音、快手到B站、小红书，再到视频号，视频已经成为了人们生活中，获取资讯、信息、知识等内容的主要形式之一。这一现象也促使视频剪辑成为了当前社会各行各业，都需求度极高的一种职业。而且不受空间限制，即使在家做也有收入。 可以这么说，视频剪辑是如今做副业的不二之选！如果是纯剪辑的单子，价格会低一点，如果你会 AE等软件，价格会再上浮30~50%之间，例如纯剪辑是150，那么加下特效一般就会给到200多！如果你还会拍…",
+      "contentId": "2213311756",
+      "contentType": "Answer"
+    },
+    "C29": {
+      "id": "C29",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/2628015685",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "本965打工人，用了一个月的时间，每天下班之后抽1~2个小时的时间学习。 从一个pr功能区都分不清的小白，进化成了能熟练搞定特效、渲染等技能的剪辑小能手。开始接单赚钱，刚开始赚的少一点，一单赚个100块钱左右。 现在技能上来了，利用晚上1~2个小时+周末的空闲时间剪剪片子，一个月赚个七八千没有问题。 重点是剪辑真的不难学，现在学习剪辑，就像十几年前的人当初学习Word一样！ 想要靠剪辑赚钱的朋友，可以看看这个免费的剪…",
+      "contentId": "2628015685",
+      "contentType": "Answer"
+    },
+    "C30": {
+      "id": "C30",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/2421718807",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "我昨天剪辑12个作品挣了961多，你说怎么样，视频剪辑很不错啊。 自己剪自己发，认真做，是可以每天收入300-700的。 自媒体剪辑号是真的超简单，不需要出镜不需要才艺，很适合拿来当副业。 之前就有说过，在自媒体平台上面，只要发布的内容有播放量就有收益了，特别是你做出来了爆款视频，收入是非常可观的。 只需要找到近期热度比较高的，有意思的或者是能打动人心的文案，然后转化成视频发布到一些有播放量就可以产生收益的自媒…",
+      "contentId": "2421718807",
+      "contentType": "Answer"
+    },
+    "C31": {
+      "id": "C31",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/3119559069",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "大二零基础自学pr剪辑，现在已经成为了一名专业的剪辑师。 我当时就是被B站上的那些踩点、转场以及混剪AWV燃的热血沸腾，其实在我学之前身边就有很多人也都已经自学了剪辑，所以直接用行动来告诉你是可行的，现在的我自身的剪辑工作月收入在1.2W，再加上剪辑兼职一个月能增加4000以上的收入，整体来说还是比较不错的。 想要自学剪辑一定要清楚几件事： 一、你想要达到什么程度· 自己剪剪日常，发60秒以内的朋友圈、抖音来玩； ·…",
+      "contentId": "3119559069",
+      "contentType": "Answer"
+    },
+    "C32": {
+      "id": "C32",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/1918822785",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "不建议呢朋友，我有个朋友是最早一批做抖音剪辑的，在抖音上做了一个500w的视频剪辑账号，收益和同等级的账号比起来收益几乎为0！！！ 你可以站在客户的角度去想，这么一个剪辑号的粉丝用户画像是谁呢？全都是泛粉好么？有这个钱肯定会去投垂直类的账号。 因此，我个人不建议朋友们把视频剪辑做个副业，因为它的时间成本比文章高太多了，如果真想做的话，不如去公司里做，二线城市月薪5k到7k，技术好甚至能过W,一线城市妥妥的过W…",
+      "contentId": "1918822785",
+      "contentType": "Answer"
+    },
+    "C33": {
+      "id": "C33",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/2621589346",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "全文 10000 字，纯面向小白，纯干货分享。自从抖音、 哔哩哔哩等视频平台的爆火，作为一种技能的视频剪辑开始受到了大众的关注,不少人开始跃跃欲试，但视频剪辑该如何入门，又如何通过学习制作出越来越好的视频呢?本人对视频剪辑也小有研究，根据自己的经验整理了视频剪辑最基本的知识，这个回答主要分为 5 个大部分。 一、视频剪辑软件 二、视频素材网站 三、视频剪辑教程和书籍 四、常用的辅助软件 五、其他 废话少说，马上开…",
+      "contentId": "2621589346",
+      "contentType": "Answer"
+    },
+    "C34": {
+      "id": "C34",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/2418655119",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "我就是每天花2-3个小时去做影视剪辑，上个月我一共赚了11058 如果你每天有2-3个小时的空闲时间，也可以和我一样尝试做自媒体影视剪辑。 方法我会在下面分享给大家，朋友们耐心看下去。 可能你们还不清楚，自媒体是如何赚钱的，其实很容易理解。 像今日头条，你们总是可以看到一些广告，做自媒体就是靠这个广告赚钱的。 商家想找平台打广告，平台会将广告插入到我们的视频当中，然后平台会给出一部分的费用来激励平台上的作者，…",
+      "contentId": "2418655119",
+      "contentType": "Answer"
+    },
+    "C35": {
+      "id": "C35",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/2753721101",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "不知道题主是想学手机剪辑还是PR剪辑，我直接就介绍PR了，Adobe软件不会轻易被打败！！ 自学PR视频剪辑，阿忍建议从看教程开始，先认识软件、学习剪辑技巧、提升作品质量技巧等。剪辑也不单单只是学会了软件应用就能说你会剪辑，专业的剪辑需要考虑的东西非常多， 剪辑视频花费的时间也不是几个小时就能搞定的，有的时候甚至需要十天半个月的扣各种细节。 本文就讨论，从0-2的这个阶段，只要多看多练，PR学习的这两个阶段都能掌…",
+      "contentId": "2753721101",
+      "contentType": "Answer"
+    },
+    "C36": {
+      "id": "C36",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/2954250416",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "宝妈一枚，视频剪辑是我的收入来源之一。我2019年下半年开始接触视频剪辑，到现在，快4年时间了，我通过视频剪辑变现了3万多元。这个金额可能有些少，但对于自由时间很少的宝妈而言，能通过爱好赚到钱，也算不错。 我认识一些视频剪辑爱好者，技能方面其实也并不比我强多少，但因为有资源，时间上自由一些，变现能力比我强好多倍。 这里说一下，我通过视频剪辑变现的2种方式。 1. 视频剪辑接单我朋友圈里人不多，但因为我经常发…",
+      "contentId": "2954250416",
+      "contentType": "Answer"
+    },
+    "C37": {
+      "id": "C37",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/2923836001",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "不知道怎么学剪辑不要慌，让我这个剪辑前辈告诉你！ 先来个自我介绍： 我自学pr剪辑，本身学的专业和剪辑毫不相关，但是学了一个月之后就已经接单了，平均每天剪5、6个视频，稳定挣2、3百。 另外还开了自己的账号，稳定供稿一个月了，粉丝不多，只有小一千。 自学剪辑我觉得最好用的软件就是pr,可以从学pr剪辑开始，熟练了这个软件，剩下的上手就能来。具体的剪辑过程很简单，就是要有剪辑思维、写脚本、上手多剪几个片子。 其实…",
+      "contentId": "2923836001",
+      "contentType": "Answer"
+    },
+    "C38": {
+      "id": "C38",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/2362214492",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "新手在家做视频号，一个月赚12378，简单操作，你也可以! 在这个互联网时代，短视频依旧是很多人的副业首选。 每天花两三个小时找素材、拼接素材，有播放量就有收益了。 一、找素材因为爱奇艺是百度旗下的视频平台，所以在百度风云榜上搜索到的素材更容易被平台推荐。 当然，其他平台比如微博热搜榜、知乎热榜等等平台都是找素材的好地方，掌握时事热点。 二、入驻爱奇艺视频号登录自己的账号，点击开通就可以了。 入驻之后把等级…",
+      "contentId": "2362214492",
+      "contentType": "Answer"
+    },
+    "C39": {
+      "id": "C39",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/3350542215",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "不知道怎么学剪辑不要慌，让我这个剪辑前辈告诉你！先来个自我介绍： 我本身的专业和剪辑毫不相关，但是学了一个月之后就已经可以接单了，平均每天剪5、6个视频，稳定挣2、3百。 另外我还开了自己的账号，稳定供稿一个月了，粉丝不多，只有小一千。 新手学剪辑我觉得最好用的软件就是pr,可以从学pr剪辑开始，熟练了这个软件，剩下的上手就能来。 具体的剪辑过程其实很简单，就是要有剪辑思维、写脚本、上手多剪几个片子。 基本上…",
+      "contentId": "3350542215",
+      "contentType": "Answer"
+    },
+    "C40": {
+      "id": "C40",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/1480085725",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "你好，我是陈松松 视频剪辑当副业，非常OK。 而且还和你的主业相关，正好互补。 如果你学习力强、执行力强，很容易把副业变主业，主业变副业。理由如下： 理由#1：进入短视频行业的小白越来越多。头几年，玩视频的人很少，业内就那些人。 从去年开始到现在，越来越多的个人创业者，上班族、中小微企业，不管是兼职还是全职都盯住了短视频这一块，这是一块蛋糕，但很多人忽视了视频剪辑。 理由#2：做短视频培训的人多了。进入短视…",
+      "contentId": "1480085725",
+      "contentType": "Answer"
+    },
+    "C41": {
+      "id": "C41",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/1525612047",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "小白学习视频剪辑，建议选择一些容易操作的新手向的剪辑工具或者平台。 来画视频平台就一直致力于让视频剪辑更简单，像做PPT一样做短视频。是非常适合新手入门的在线视频剪辑平台。 建议你可以先进【来画学院】看看，来画学院是来画为短视频从业者、感兴趣的小白所开设的线上视频学院，上面有短视频达人或者资深从业者的视频教程， 从【基础篇】到【进阶篇】，帮助你夯实基础，从而走向进阶。 这里每节课程3-10分钟不等，既有免…",
+      "contentId": "1525612047",
+      "contentType": "Answer"
+    },
+    "C42": {
+      "id": "C42",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/2447391084",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "小词认为，用视频剪辑来当副业的话是个非常不错的选择！ 如今随着短视频行业的不断发展，许多创作者对于视频剪辑这方面的需求也越来越大，因此做视频剪辑就完全不用担心接不到单的问题。 当我们想要做视频剪辑的话，拥有一款好的视频剪辑软件是很有必要的。今天小词不仅要给大家分享视频剪辑软件,而且还要跟大家分享4个专业接单渠道，满满的干货！！！ 一、视频剪辑软件1.PR没错！视频剪辑必定离不开PR这款专业软件。它可以提高…",
+      "contentId": "2447391084",
+      "contentType": "Answer"
+    },
+    "C43": {
+      "id": "C43",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/2996648126",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "不请自来 作为一个坐拥8000+优秀创作人与海量优质商单的视频项目撮合平台，呃，的新媒体小编，光光平时也会有剪辑短视频的工作，从平台和自身出发，总结了几点建议分享给各位新手友友～ 1、首先要想清楚是否要成为全职剪辑师，建议先兼职，后全职随着短视频自媒体的发展以及手机剪辑软件的普及，近几年，剪辑从一个技术含量较高的专业岗位变成了一个几乎人人必备的技能，很多宝子也开始思考自己是不是也能吃这一碗饭，成为一名全…",
+      "contentId": "2996648126",
+      "contentType": "Answer"
+    },
+    "C44": {
+      "id": "C44",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/2273862886",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "看了问题日志了，钓鱼的。 我就是做后期的，TM的副业剪辑挣一万，你们讲不讲良心，张嘴就来？！ 兄弟们，姐妹们，这一行里是可以做兼职剪辑的，但也是有剪辑经验的老手，不是学个软件就能挣一万了。 学软件的水平犹如实习生。纵使最易剪的短视频内容也需要经验的，所需软件不只要会剪辑还得包装。 你去看看头部自媒体作者的视频，绝不是会软件就可以做到的，都有其思维所在。 绝无可能挣一万。 1.上来就甩一个报价单的，都是成熟…",
+      "contentId": "2273862886",
+      "contentType": "Answer"
+    },
+    "C45": {
+      "id": "C45",
+      "title": "新手该从何开始学习视频剪辑呢？ - 知乎",
+      "url": "https://www.zhihu.com/question/329154288/answer/1496521622",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "上学期上网课记得笔记，比较有框架性也比较基础，应该会适合刚接触的新手： 简单了解 表意剪辑：用过技巧，表达情感。组接相似镜头、有承接性镜头 叙事剪辑：省略是重中之重，只挑选最有利于叙事的。 剪辑点（组接）的选择极为重要，组接麻烦时可适量加入反打镜头，声音可相互组接（如洗菜水声和放锅里的油声）一、影视后期剪辑工作的基本程序1、审看素材——素材质量 2、素材镜头的记录。第几秒到第几秒可以用 3、纸上预编。没…",
+      "contentId": "1496521622",
+      "contentType": "Answer"
+    },
+    "C46": {
+      "id": "C46",
+      "title": "视频剪辑当副业怎么样？ - 知乎",
+      "url": "https://www.zhihu.com/question/378441085/answer/2009748983",
+      "authorName": "知乎过来人答主",
+      "authorBadge": "问题实录回答",
+      "updatedAt": "2026-11-16",
+      "upvotes": 0,
+      "comments": 0,
+      "authorityLabel": "知乎问题实录回答",
+      "excerpt": "曾经，视频剪辑是人人羡慕的自由职业。 现在，视频剪辑是人人吐槽的苦累活计。 但是，我还是想说，视频剪辑做的好不好，除了运气这些，其实更重要的还是看自己的钻研和发挥。 在李子柒之前，你会想到农村生活视频也能这么火爆吗？ 下面就分享关于视频剪辑的赚钱方式和剪辑方面的一些技巧，都是个人的经验，希望对想要从事这方面的同学有所帮助！ 一、视频剪辑如何赚钱？1.剪辑接单 剪辑接单是传统的自由职业剪辑师最常见的赚钱方…",
+      "contentId": "2009748983",
+      "contentType": "Answer"
+    }
+  }
+}

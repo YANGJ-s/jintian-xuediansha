@@ -1,0 +1,1011 @@
+import React, { useEffect, useState } from "react";
+import type {
+  BrandLogoKey,
+  BroadsheetRouteState,
+  CitationItem,
+  EditionCode,
+  OrientMode,
+  PresetTopicKey,
+  TopicWorkspace
+} from "../数据类型/专刊契约";
+import { BrandLogoSvg } from "../样式与资源/品牌徽标库";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ExtLinkIcon,
+  RefreshCycleIcon,
+  ReturnArrowIcon,
+  SearchLensIcon,
+  ThumbUpVoteIcon
+} from "../样式与资源/内联矢量印章与图标";
+import {
+  computeDifficultyLevel,
+  conciseClause,
+  stripExampleTag
+} from "../状态管理/本地定制与计量引擎";
+import type { CopperplateArtInfo } from "../状态管理/专刊数据适配器";
+import { getCategoryUiCopy, resolveTopicCategory } from "../状态管理/课题分类文案字典";
+
+/**
+ * 从当前课题 citations 池中按优先相关性 + 高赞自动去重选取指定篇数的真实知乎原帖
+ */
+export function pickDistinctCitations(
+  citationsMap: Record<string, CitationItem>,
+  preferredIds: Array<string | undefined | null> = [],
+  count = 4,
+  excludeIds: string[] = []
+): CitationItem[] {
+  const excl = new Set(excludeIds.filter(Boolean));
+  const seen = new Set<string>();
+  const seenAuthors = new Set<string>();
+  const out: CitationItem[] = [];
+  const deferredSameAuthor: CitationItem[] = [];
+
+  const sortedAll = Object.values(citationsMap || {}).sort(
+    (a, b) => (b.upvotes || 0) - (a.upvotes || 0)
+  );
+  const candidateQueue: CitationItem[] = [];
+
+  for (const rawId of preferredIds) {
+    if (!rawId || excl.has(rawId) || seen.has(rawId)) continue;
+    const item = citationsMap[rawId];
+    if (item) {
+      seen.add(rawId);
+      candidateQueue.push(item);
+    }
+  }
+  for (const item of sortedAll) {
+    if (!item || excl.has(item.id) || seen.has(item.id)) continue;
+    seen.add(item.id);
+    candidateQueue.push(item);
+  }
+
+  const genericAuthorLabels = new Set([
+    "知乎过来人答主",
+    "知乎匿名/实录答主",
+    "知乎答主",
+    "知乎站内直达检索"
+  ]);
+
+  for (const item of candidateQueue) {
+    if (out.length >= count) break;
+    const rawAuthor = stripExampleTag(item.authorName || "");
+    const authorKey = rawAuthor.toLowerCase();
+    const isGeneric = genericAuthorLabels.has(rawAuthor);
+    if (!isGeneric && authorKey && seenAuthors.has(authorKey)) {
+      deferredSameAuthor.push(item);
+      continue;
+    }
+    if (!isGeneric && authorKey) seenAuthors.add(authorKey);
+    out.push(item);
+  }
+
+  for (const item of deferredSameAuthor) {
+    if (out.length >= count) break;
+    out.push(item);
+  }
+
+  return out;
+}
+
+/**
+ * 按批次无刷新轮换真实知乎原帖组（供 00 / 01 / 03 / 05 等版面「换一批真帖」使用）
+ */
+export function pickCitationBatch(
+  citationsMap: Record<string, CitationItem>,
+  preferredIds: Array<string | undefined | null> = [],
+  batchIdx = 0,
+  batchSize = 8,
+  excludeIds: string[] = []
+): { items: CitationItem[]; safeBatchIdx: number; totalBatches: number; totalPool: number } {
+  const totalAvailable = Math.max(0, Object.keys(citationsMap || {}).length - excludeIds.length);
+  const fullPool = pickDistinctCitations(
+    citationsMap,
+    preferredIds,
+    Math.max(batchSize, totalAvailable),
+    excludeIds
+  );
+  if (fullPool.length === 0) {
+    return { items: [], safeBatchIdx: 0, totalBatches: 1, totalPool: 0 };
+  }
+  const totalBatches = Math.max(1, Math.ceil(fullPool.length / batchSize));
+  const safeBatchIdx = ((batchIdx % totalBatches) + totalBatches) % totalBatches;
+  let start = safeBatchIdx * batchSize;
+  let slice = fullPool.slice(start, start + batchSize);
+  // 若最后一页不足 batchSize，从池首循环补齐，保证版面高度恒定饱满无空洞
+  if (slice.length < batchSize && fullPool.length >= batchSize) {
+    const needed = batchSize - slice.length;
+    const existingSet = new Set(slice.map((x) => x.id));
+    for (const cand of fullPool) {
+      if (slice.length >= batchSize) break;
+      if (!existingSet.has(cand.id)) {
+        slice.push(cand);
+      }
+    }
+    void needed;
+  }
+  return {
+    items: slice,
+    safeBatchIdx,
+    totalBatches,
+    totalPool: fullPool.length
+  };
+}
+
+export const BatchSwitchBtn: React.FC<{
+  batchIdx: number;
+  totalBatches: number;
+  shortLabel?: boolean;
+  onSwitch: () => void;
+}> = ({ batchIdx, totalBatches, shortLabel = false, onSwitch }) => {
+  if (totalBatches <= 1) return null;
+  return (
+    <button
+      type="button"
+      className="batch-switch-btn"
+      data-batch-switch="1"
+      onClick={(e) => {
+        e.stopPropagation();
+        onSwitch();
+      }}
+      title="无刷新切换浏览下一组真实知乎回答"
+    >
+      <span className="num-tab">
+        {shortLabel
+          ? `${batchIdx + 1}/${totalBatches} · 换一批`
+          : `第 ${batchIdx + 1}/${totalBatches} 组 · 换一批真帖`}
+      </span>
+      <RefreshCycleIcon size={11} />
+    </button>
+  );
+};
+
+/**
+ * 裸排古典雕版艺术衬线斜体序号（01–05，零背景块、零边框、零阴影）
+ */
+export const SectionOrderStamp: React.FC<{
+  num: string;
+  tone?: "red" | "blue" | "green" | "ink";
+  size?: "lg" | "inner";
+}> = ({ num, tone = "ink", size = "lg" }) => {
+  const isPureDigits = /^\d+$/.test(num.trim());
+  const toneCls =
+    tone === "red"
+      ? "is-red"
+      : tone === "blue"
+        ? "is-blue"
+        : tone === "green"
+          ? "is-green"
+          : "is-ink";
+  const sizeCls = size === "inner" ? " is-inner" : "";
+
+  return (
+    <span className={`section-order-stamp ${toneCls}${sizeCls}`} aria-hidden="true">
+      {isPureDigits && <span className="stamp-no-mark">№</span>}
+      <span>{num}</span>
+      {isPureDigits && <span className="stamp-dot">.</span>}
+    </span>
+  );
+};
+
+export interface InlineZhihuPostCardProps {
+  citation?: CitationItem | null;
+  customQuote?: string;
+  tone?: "default" | "warm" | "sage";
+  tagText?: string;
+  linkLabel?: string;
+  compact?: boolean;
+  hideTitle?: boolean;
+  maxLines?: 1 | 2 | 3 | 4;
+  style?: React.CSSProperties;
+}
+
+/**
+ * 经典纸媒开放式知乎原帖文摘组件：
+ * 左侧 2px 朱砂/青黛/松绿竖向引文线 + 第一行紧凑答主/赞数/微题/外链 + 第二行弯引号真实原话
+ */
+export const InlineZhihuPostCard: React.FC<InlineZhihuPostCardProps> = ({
+  citation,
+  customQuote,
+  tone = "default",
+  tagText,
+  linkLabel = "看原帖",
+  compact = false,
+  hideTitle = false,
+  maxLines = 2,
+  style
+}) => {
+  if (!citation) return null;
+  const cleanTitle = stripExampleTag(citation.title).replace(/\s*-\s*知乎\s*$/i, "");
+  const cleanAuthor = stripExampleTag(citation.authorName || "知乎答主");
+  const rawBody = stripExampleTag(customQuote || citation.excerpt || "");
+  const votes = Number(citation.upvotes || 0);
+
+  const toneCls =
+    tone === "warm"
+      ? "inline-zhihu-post-card is-warm"
+      : tone === "sage"
+        ? "inline-zhihu-post-card is-sage"
+        : "inline-zhihu-post-card";
+
+  const stanceCls =
+    tone === "warm"
+      ? "inline-post-stance"
+      : tone === "sage"
+        ? "inline-post-stance is-sage"
+        : "inline-post-stance is-blue";
+
+  return (
+    <article
+      className={toneCls}
+      style={{
+        ...(compact ? { gap: "1px" } : undefined),
+        ...style
+      }}
+      data-zhihu-post-card={citation.id}
+    >
+      <div className="inline-post-meta">
+        <div className="inline-post-meta-left">
+          {tagText && <span className={stanceCls}>{tagText} ·</span>}
+          <span className="inline-post-author">@{conciseClause(cleanAuthor, 10)}</span>
+          {votes > 0 && <span className="inline-post-votes">· {votes}赞</span>}
+          {!hideTitle && cleanTitle && (
+            <a
+              className="inline-post-title-inline"
+              href={citation.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              title={cleanTitle}
+            >
+              · {conciseClause(cleanTitle, 24)}
+            </a>
+          )}
+        </div>
+        <a
+          className="inline-orig-link"
+          href={citation.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span>{linkLabel}</span>
+          <ExtLinkIcon />
+        </a>
+      </div>
+
+      <p
+        className="inline-post-excerpt"
+        style={{
+          fontSize: compact ? "11.5px" : "11.8px",
+          lineHeight: compact ? 1.33 : 1.36,
+          WebkitLineClamp: maxLines
+        }}
+      >
+        “{rawBody}”
+      </p>
+    </article>
+  );
+};
+
+export interface CitationBadgesProps {
+  ids?: string[];
+  maxShow?: number;
+  onOpenCitation: (cid: string) => void;
+}
+
+export const CitationBadges: React.FC<CitationBadgesProps> = ({
+  ids,
+  maxShow = 4,
+  onOpenCitation
+}) => {
+  if (!ids || ids.length === 0) return null;
+  const shown = ids.slice(0, maxShow);
+  const extraCount = Math.max(0, ids.length - shown.length);
+  return (
+    <>
+      {shown.map((cid) => (
+        <button
+          key={cid}
+          type="button"
+          className="cite-badge-btn"
+          data-open-cite={cid}
+          title={`查看知乎原帖详情 [${cid}]`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenCitation(cid);
+          }}
+        >
+          [{cid}]
+        </button>
+      ))}
+      {extraCount > 0 && (
+        <button
+          type="button"
+          className="cite-badge-btn"
+          title={`查看其余 ${extraCount} 篇知乎原帖`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenCitation(ids[shown.length] || ids[0]);
+          }}
+        >
+          +{extraCount}篇
+        </button>
+      )}
+    </>
+  );
+};
+
+export const HatchedProgressBar: React.FC<{
+  percent: number;
+  tone?: "blue" | "pain" | "green";
+}> = ({ percent, tone = "blue" }) => {
+  const safePct = Math.max(0, Math.min(100, Number(percent) || 0));
+  const cls =
+    tone === "pain"
+      ? "bar-fill is-pain"
+      : tone === "green"
+        ? "bar-fill is-green"
+        : "bar-fill";
+  return (
+    <div className="bar-track" aria-hidden="true">
+      <div className={cls} style={{ width: `${safePct}%` }} />
+    </div>
+  );
+};
+
+export const DifficultyMeter: React.FC<{ diffText?: string }> = ({ diffText }) => {
+  const { level, isHigh } = computeDifficultyLevel(diffText);
+  return (
+    <span className="diff-meter" aria-hidden="true">
+      {[1, 2, 3, 4, 5].map((i) => {
+        let cls = "diff-seg";
+        if (i <= level) cls += isHigh ? " is-on" : " is-mid";
+        return <span key={i} className={cls} />;
+      })}
+    </span>
+  );
+};
+
+export const CopperplateEngravingFigure: React.FC<{
+  art: CopperplateArtInfo;
+  hideCaption?: boolean;
+  customCaption?: string;
+  className?: string;
+  style?: React.CSSProperties;
+}> = ({ art, hideCaption = false, customCaption, className, style }) => {
+  return (
+    <figure className={`engraving-figure${className ? ` ${className}` : ""}`} style={style}>
+      <div className="engraving-frame">
+        <img
+          className="engraving-img"
+          src={art.src}
+          alt={art.alt}
+          style={{ objectPosition: art.pos || "center center" }}
+        />
+      </div>
+      {!hideCaption && (
+        <figcaption
+          style={{
+            padding: "4px 6px",
+            fontSize: "11.5px",
+            color: "var(--ink-muted)",
+            background: "transparent",
+            borderTop: "1px solid var(--rule-soft)",
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis"
+          }}
+        >
+          {customCaption || art.caption}
+        </figcaption>
+      )}
+    </figure>
+  );
+};
+
+export interface CaseSearchHeaderBlockProps {
+  topicKey: PresetTopicKey;
+  coldQuery: string;
+  isSearching?: boolean;
+  isDrawer?: boolean;
+  onSubmitQuery: (query: string) => void;
+  onSelectPresetTopic: (key: PresetTopicKey, customQuery?: string) => void;
+  onOpenNewsstand: () => void;
+  onCloseDrawer?: () => void;
+}
+
+export const CaseSearchHeaderBlock: React.FC<CaseSearchHeaderBlockProps> = ({
+  topicKey,
+  coldQuery,
+  isSearching = false,
+  isDrawer = false,
+  onSubmitQuery,
+  onSelectPresetTopic,
+  onOpenNewsstand,
+  onCloseDrawer
+}) => {
+  const [inputVal, setInputVal] = useState<string>(topicKey === "cold" ? coldQuery : "");
+
+  useEffect(() => {
+    setInputVal(topicKey === "cold" ? coldQuery : "");
+  }, [topicKey, coldQuery]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetQ = inputVal.trim();
+    if (!targetQ) return;
+    onSubmitQuery(targetQ);
+  };
+
+  return (
+    <div className={isDrawer ? undefined : "brand-search-header"} data-cc-zone="search-box">
+      <form className="clean-search-form" data-case-search-form="1" onSubmit={handleSubmit}>
+        <input
+          type="text"
+          className="clean-search-input"
+          name="topicQuery"
+          value={inputVal}
+          onChange={(e) => setInputVal(e.target.value)}
+          placeholder="想学点啥？输入如：笛子 / 视频剪辑 / 网球…"
+          aria-label="想学点啥？搜知乎真话"
+        />
+        <button type="submit" className="clean-search-btn" disabled={isSearching}>
+          <SearchLensIcon />
+          <span>{isSearching ? "正在翻检…" : "搜真话"}</span>
+        </button>
+      </form>
+      <div className="hot-topics-bar">
+        <div className="hot-pills-wrap" style={{ gap: "5px" }}>
+          <span style={{ fontWeight: 800, color: "var(--ink)" }}>常看：</span>
+          <button
+            type="button"
+            className={`topic-chip-btn${topicKey === "self-media" ? " is-current" : ""}`}
+            data-preset-topic="self-media"
+            onClick={() => onSelectPresetTopic("self-media")}
+          >
+            自媒体
+          </button>
+          <button
+            type="button"
+            className={`topic-chip-btn${topicKey === "video-editing" ? " is-current" : ""}`}
+            data-preset-topic="video-editing"
+            onClick={() => onSelectPresetTopic("video-editing")}
+          >
+            视频剪辑
+          </button>
+          <button
+            type="button"
+            className={`topic-chip-btn${topicKey === "guitar" ? " is-current" : ""}`}
+            data-preset-topic="guitar"
+            onClick={() => onSelectPresetTopic("guitar")}
+          >
+            学吉他
+          </button>
+          <button
+            type="button"
+            className={`topic-chip-btn${topicKey === "cold" && coldQuery === "笛子" ? " is-current" : ""}`}
+            data-preset-live="笛子"
+            onClick={() => onSubmitQuery("笛子")}
+          >
+            笛子
+          </button>
+        </div>
+        {isDrawer ? (
+          <button type="button" className="action-btn is-ghost" onClick={onCloseDrawer}>
+            收起
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="action-btn is-ghost"
+            data-open-newsstand="1"
+            onClick={onOpenNewsstand}
+          >
+            <span>全部话题 ▸</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export interface AnswerListBoxProps {
+  citationsMap: Record<string, CitationItem>;
+  citationIds?: string[];
+  badgeNum?: string;
+  boxTitle?: string;
+  page?: number;
+  perPage?: number;
+  pinnedId?: string;
+  hidePager?: boolean;
+  onChangePage?: (nextPage: number) => void;
+}
+
+/**
+ * 开放式报纸原帖文摘流（无四面卡片框，左侧 2px 引文竖线 + 干净虚线呼吸分隔）
+ */
+export const AnswerListBox: React.FC<AnswerListBoxProps> = ({
+  citationsMap,
+  citationIds,
+  badgeNum = "02",
+  boxTitle = "对应的知乎真实回答与专栏",
+  page = 1,
+  perPage = 3,
+  pinnedId = "",
+  hidePager = false,
+  onChangePage
+}) => {
+  const allIds =
+    citationIds && citationIds.length > 0 ? citationIds : Object.keys(citationsMap || {});
+  const total = allIds.length;
+  const totalPages = Math.max(1, Math.ceil(total / perPage));
+  const safePage = Math.max(1, Math.min(totalPages, page));
+  const start = (safePage - 1) * perPage;
+  const sliceIds = allIds.slice(start, start + perPage);
+
+  return (
+    <div className="mod-card" style={{ flex: 1, justifyContent: "space-between" }}>
+      <div className="mod-head">
+        <div className="mod-head-left">
+          <SectionOrderStamp num={badgeNum} tone="red" size="inner" />
+          <h3 className="mod-title">{boxTitle}</h3>
+        </div>
+        <span className="tag-pill num-tab">共 {total} 篇真帖</span>
+      </div>
+
+      <div className="answer-list-wrap">
+        {sliceIds.map((cid) => {
+          const c = citationsMap[cid];
+          if (!c) return null;
+          const isPinned = cid === pinnedId;
+          const cleanTitle = stripExampleTag(c.title).replace(/\s*-\s*知乎\s*$/i, "");
+          const votes = Number(c.upvotes || 0);
+          const comments = Number(c.comments || 0);
+
+          return (
+            <article
+              key={cid}
+              className={`answer-card${isPinned ? " is-pinned" : ""}`}
+              data-cc-zone="answer-card"
+              data-zhihu-post-card={c.id}
+            >
+              <div>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "baseline",
+                    gap: "8px",
+                    marginBottom: "2px",
+                    fontSize: "11.6px"
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "baseline",
+                      gap: "6px",
+                      minWidth: 0,
+                      overflow: "hidden"
+                    }}
+                  >
+                    <strong style={{ color: "var(--ink)", flexShrink: 0 }}>
+                      @{stripExampleTag(c.authorName)}
+                    </strong>
+                    {votes > 0 && (
+                      <span
+                        className="num-tab"
+                        style={{ color: "var(--seal-red)", fontWeight: 800, flexShrink: 0 }}
+                      >
+                        · <ThumbUpVoteIcon /> {votes} 赞
+                      </span>
+                    )}
+                    {comments > 0 && (
+                      <span className="num-tab desktop-only" style={{ color: "var(--ink-muted)" }}>
+                        · {comments} 评
+                      </span>
+                    )}
+                    {c.authorBadge && (
+                      <span
+                        className="desktop-only"
+                        style={{
+                          color: "var(--ink-muted)",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis"
+                        }}
+                      >
+                        · {conciseClause(c.authorBadge, 16)}
+                      </span>
+                    )}
+                    {isPinned && (
+                      <span className="tag-pill is-red" style={{ flexShrink: 0 }}>
+                        · 当前定位
+                      </span>
+                    )}
+                  </div>
+
+                  <a
+                    className="inline-orig-link"
+                    href={c.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <span>看知乎原帖</span>
+                    <ExtLinkIcon />
+                  </a>
+                </div>
+
+                <a
+                  href={c.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    fontWeight: 800,
+                    fontSize: "12.8px",
+                    lineHeight: 1.3,
+                    color: "var(--ink)",
+                    display: "block",
+                    marginBottom: "3px",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    textDecoration: "none"
+                  }}
+                  title={cleanTitle}
+                >
+                  {cleanTitle}
+                </a>
+
+                <p className="answer-excerpt">“{stripExampleTag(c.excerpt)}”</p>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {!hidePager && totalPages > 1 && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            paddingTop: "4px",
+            borderTop: "1px solid var(--rule-soft)",
+            flexShrink: 0
+          }}
+        >
+          <button
+            type="button"
+            className="action-btn is-ghost"
+            disabled={safePage <= 1}
+            onClick={() => onChangePage?.(safePage - 1)}
+          >
+            <ArrowLeftIcon />
+            <span>上一页</span>
+          </button>
+          <span className="num-tab" style={{ fontSize: "11.8px", fontWeight: 700, color: "var(--ink-muted)" }}>
+            第 {safePage} / {totalPages} 页（共 {total} 篇知乎原帖）
+          </span>
+          <button
+            type="button"
+            className="action-btn is-ghost"
+            disabled={safePage >= totalPages}
+            onClick={() => onChangePage?.(safePage + 1)}
+          >
+            <span>下一页</span>
+            <ArrowRightIcon />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export interface DualPlateSpreadProps {
+  workspace: TopicWorkspace;
+  route: BroadsheetRouteState;
+  orient: OrientMode;
+  topicKey: PresetTopicKey;
+  coldQuery: string;
+  isSearching?: boolean;
+  hasHistory: boolean;
+  brandLogo?: BrandLogoKey;
+  onOpenLogoPicker?: () => void;
+  subTitle?: string;
+  halfLeftLabel?: string;
+  halfRightLabel?: string;
+  leftPlate: React.ReactNode;
+  rightPlate: React.ReactNode;
+  onJumpHome: () => void;
+  onClearSubPage: () => void;
+  onGoBack: () => void;
+  onSetPortraitHalf: (half: "left" | "right") => void;
+  onSetSubTab05: (tab: "A" | "B") => void;
+  onSubmitSearchQuery: (q: string) => void;
+  onSelectPresetTopic: (key: PresetTopicKey, customQuery?: string) => void;
+  onOpenNewsstand: () => void;
+  onJumpEdition?: (ed: EditionCode) => void;
+}
+
+export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
+  workspace,
+  route,
+  topicKey,
+  coldQuery,
+  isSearching = false,
+  hasHistory,
+  brandLogo,
+  onOpenLogoPicker,
+  subTitle = "",
+  halfLeftLabel = "① 上半页",
+  halfRightLabel = "② 下半页",
+  leftPlate,
+  rightPlate,
+  onJumpHome,
+  onClearSubPage,
+  onGoBack,
+  onSetPortraitHalf,
+  onSetSubTab05,
+  onSubmitSearchQuery,
+  onSelectPresetTopic,
+  onOpenNewsstand
+}) => {
+  const [inlineSearchOpen, setInlineSearchOpen] = useState(false);
+
+  const category = resolveTopicCategory(workspace);
+  const copy = getCategoryUiCopy(category, workspace.meta.query);
+
+  const half = route.portraitHalf || "left";
+  const isInner = Boolean(route.subType) || route.edition !== "00";
+  const isSub = Boolean(route.subType);
+  const canBack = isInner || hasHistory;
+  const edTitle = copy.editionFullNames[route.edition] || "00 总览";
+  const cleanQuery = stripExampleTag(workspace.meta.query);
+
+  return (
+    <>
+      {isInner && (
+        <header className="running-broadsheet-header" data-cc-zone="running-header">
+          <div className="running-header-row">
+            <div className="running-brand-crumb">
+              {brandLogo && (
+                <button
+                  type="button"
+                  className="masthead-brand-emblem-btn"
+                  style={{ transform: "none", padding: 0 }}
+                  title="对比切换品牌 Logo（L1–L5）"
+                  onClick={onOpenLogoPicker}
+                >
+                  <BrandLogoSvg logoKey={brandLogo} size={22} mode="paper" />
+                </button>
+              )}
+              <span
+                className="running-mini-masthead"
+                title="回到 00 总览"
+                onClick={onJumpHome}
+              >
+                今天学点啥
+              </span>
+              <div className="crumb-trail">
+                <button type="button" className="crumb-link-btn" onClick={onJumpHome}>
+                  00 总览
+                </button>
+                <ArrowRightIcon />
+                {isSub ? (
+                  <>
+                    <button type="button" className="crumb-link-btn" onClick={onClearSubPage}>
+                      {edTitle}
+                    </button>
+                    <ArrowRightIcon />
+                    <span style={{ color: "var(--seal-red)", fontWeight: 800 }}>{subTitle}</span>
+                  </>
+                ) : (
+                  <span style={{ color: "var(--seal-red)", fontWeight: 800 }}>{edTitle}</span>
+                )}
+              </div>
+            </div>
+
+            <div className="running-center-topic">
+              <span style={{ color: "var(--ink-muted)", fontWeight: 700 }}>当前在看：</span>
+              <strong style={{ color: "var(--seal-red)" }}>{cleanQuery}</strong>
+              <span style={{ color: "var(--rule-mid)" }}>·</span>
+              <span className="num-tab" style={{ fontWeight: 700, color: "var(--ink)" }}>
+                {isSearching
+                  ? "正在翻检知乎真帖…"
+                  : `共 ${workspace.meta.sampleSize} 篇知乎真帖`}
+              </span>
+            </div>
+
+            <div className="running-actions-right">
+              <button
+                type="button"
+                className="action-btn is-ghost"
+                onClick={() => setInlineSearchOpen((v) => !v)}
+              >
+                <SearchLensIcon />
+                <span>搜别的话题</span>
+              </button>
+              <button type="button" className="action-btn" onClick={onGoBack}>
+                <ReturnArrowIcon />
+                <span>{isSub ? "返回上一页" : "回 00 总览"}</span>
+              </button>
+            </div>
+          </div>
+          <div className="broadsheet-double-rule is-compact" aria-hidden="true" />
+          <div className={`inline-search-drawer${inlineSearchOpen ? " is-open" : ""}`}>
+            <CaseSearchHeaderBlock
+              topicKey={topicKey}
+              coldQuery={coldQuery}
+              isSearching={isSearching}
+              isDrawer
+              onSubmitQuery={(q) => {
+                setInlineSearchOpen(false);
+                onSubmitSearchQuery(q);
+              }}
+              onSelectPresetTopic={(k, cq) => {
+                setInlineSearchOpen(false);
+                onSelectPresetTopic(k, cq);
+              }}
+              onOpenNewsstand={() => {
+                setInlineSearchOpen(false);
+                onOpenNewsstand();
+              }}
+              onCloseDrawer={() => setInlineSearchOpen(false)}
+            />
+          </div>
+        </header>
+      )}
+
+      {/* 手机竖版单张早报顶部导航与上下半版切换栏 */}
+      <div className="portrait-top-bar" style={{ position: "relative" }}>
+        <div className="portrait-masthead-box">
+          <div className="portrait-folio-micro">
+            <span>知乎过来人真话汇编 · 有帖有据</span>
+            <span className="num-tab">
+              {isSearching
+                ? "正在翻检知乎真帖…"
+                : `${workspace.meta.sampleSize} 篇原帖 · ${cleanQuery}`}
+            </span>
+          </div>
+          <div className="portrait-brand-strip">
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+              {brandLogo && (
+                <button
+                  type="button"
+                  className="masthead-brand-emblem-btn"
+                  style={{ transform: "none", padding: 0 }}
+                  title="对比切换品牌 Logo（L1–L5）"
+                  onClick={onOpenLogoPicker}
+                >
+                  <BrandLogoSvg logoKey={brandLogo} size={20} mode="paper" />
+                </button>
+              )}
+              <span
+                className="portrait-brand-title"
+                style={{ cursor: "pointer" }}
+                onClick={onJumpHome}
+              >
+                今天学点啥
+              </span>
+              <span className="tag-pill is-red" style={{ fontSize: "11.5px" }}>
+                · {copy.editionFullNames[route.edition] || "00 总览"}
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+              {isInner && (
+                <button
+                  type="button"
+                  className="action-btn is-ghost"
+                  style={{ fontSize: "11.5px" }}
+                  onClick={() => setInlineSearchOpen((v) => !v)}
+                >
+                  <SearchLensIcon />
+                  <span>搜话题</span>
+                </button>
+              )}
+              {canBack && (
+                <button
+                  type="button"
+                  className="action-btn"
+                  style={{ padding: "2px 7px", fontSize: "11.5px" }}
+                  onClick={onGoBack}
+                >
+                  ← 返回
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="broadsheet-double-rule is-compact" aria-hidden="true" />
+        </div>
+
+        {inlineSearchOpen && isInner && (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: "52px",
+              zIndex: 42,
+              border: "1px solid var(--ink)",
+              background: "var(--paper-bright)",
+              padding: "8px",
+              boxShadow: "0 10px 24px rgba(20,18,15,0.28)"
+            }}
+          >
+            <CaseSearchHeaderBlock
+              topicKey={topicKey}
+              coldQuery={coldQuery}
+              isSearching={isSearching}
+              isDrawer
+              onSubmitQuery={(q) => {
+                setInlineSearchOpen(false);
+                onSubmitSearchQuery(q);
+              }}
+              onSelectPresetTopic={(k, cq) => {
+                setInlineSearchOpen(false);
+                onSelectPresetTopic(k, cq);
+              }}
+              onOpenNewsstand={() => {
+                setInlineSearchOpen(false);
+                onOpenNewsstand();
+              }}
+              onCloseDrawer={() => setInlineSearchOpen(false)}
+            />
+          </div>
+        )}
+
+        {route.edition === "05" && !route.subType && (
+          <div className="portrait-half-switcher">
+            <button
+              type="button"
+              className={`portrait-half-btn${route.subTab05 === "A" ? " is-active" : ""}`}
+              data-sub05-tab="A"
+              onClick={() => onSetSubTab05("A")}
+            >
+              {copy.ed05.portraitTabALabel}
+            </button>
+            <button
+              type="button"
+              className={`portrait-half-btn${route.subTab05 === "B" ? " is-active" : ""}`}
+              data-sub05-tab="B"
+              onClick={() => onSetSubTab05("B")}
+            >
+              {copy.ed05.portraitTabBLabel}
+            </button>
+          </div>
+        )}
+
+        <div className="portrait-half-switcher" role="tablist" aria-label="上下半页切换">
+          <button
+            type="button"
+            className={`portrait-half-btn${half === "left" ? " is-active" : ""}`}
+            data-portrait-half="left"
+            onClick={() => onSetPortraitHalf("left")}
+          >
+            {halfLeftLabel}
+          </button>
+          <button
+            type="button"
+            className={`portrait-half-btn${half === "right" ? " is-active" : ""}`}
+            data-portrait-half="right"
+            onClick={() => onSetPortraitHalf("right")}
+          >
+            {halfRightLabel}
+          </button>
+        </div>
+      </div>
+
+      <div className="dual-plate-spread">
+        <section className={`page-plate is-left${half !== "left" ? " is-hidden-half" : ""}`}>
+          {leftPlate}
+        </section>
+        <div className="center-fold-corridor" aria-hidden="true" />
+        <section className={`page-plate is-right${half !== "right" ? " is-hidden-half" : ""}`}>
+          {rightPlate}
+        </section>
+      </div>
+    </>
+  );
+};
