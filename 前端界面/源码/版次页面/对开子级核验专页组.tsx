@@ -15,12 +15,17 @@ import {
   CheckTickIcon,
   ClockTimeIcon,
   ExtLinkIcon,
+  HollowCinnabarSealSvg,
   ReturnArrowIcon,
   TargetGoalIcon
 } from "../样式与资源/内联矢量印章与图标";
 import type { FiveDimCustomizationState } from "../状态管理/本地定制与计量引擎";
 import { calcChartPercents, stripExampleTag } from "../状态管理/本地定制与计量引擎";
-import { getTopicArt, normalizePresetTopicKey } from "../状态管理/专刊数据适配器";
+import {
+  buildSafeZhihuSearchUrlClient,
+  getTopicArt,
+  normalizePresetTopicKey
+} from "../状态管理/专刊数据适配器";
 import { getCategoryUiCopy, resolveTopicCategory } from "../状态管理/课题分类文案字典";
 import {
   AnswerListBox,
@@ -130,7 +135,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
               defaultQuery: "我想做自媒体",
               intentType: "both",
               activePerspective: "industry",
-              sampleSize: 15,
+              sampleSize: 46,
               stageLabel: "靠AI洗稿很难赚钱，选准细分写实在经验更容易出头",
               aliases: ["做自媒体", "公众号流量主"],
               generatedAt: ""
@@ -143,7 +148,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
               defaultQuery: "学视频剪辑",
               intentType: "skill",
               activePerspective: "skill",
-              sampleSize: 15,
+              sampleSize: 46,
               stageLabel: "光会软件按钮不好接活，懂节奏和细分场景才吃香",
               aliases: ["学视频剪辑", "短视频剪辑"],
               generatedAt: ""
@@ -156,7 +161,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
               defaultQuery: "零基础学吉他",
               intentType: "skill",
               activePerspective: "skill",
-              sampleSize: 15,
+              sampleSize: 43,
               stageLabel: "零基础完全好上手，头两周熬过按弦手疼就能弹唱首曲",
               aliases: ["零基础学吉他", "民谣吉他"],
               generatedAt: ""
@@ -1242,7 +1247,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     );
   }
 
-  // ==================== 8. 全局子页：原声存根总室 (dossier-room，单屏扩容至 6 篇真实知乎原帖！) ====================
+  // ==================== 8. 全局子页：原声存根总室 (dossier-room，单屏扩容至 8 篇真实知乎原帖！) ====================
   const allKeys = Object.keys(workspace.citations || {});
   const pinnedId = p.pinnedId || "";
   const orderedIds =
@@ -1250,13 +1255,15 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
       ? [pinnedId, ...allKeys.filter((k) => k !== pinnedId)]
       : allKeys;
 
-  const perSpread = 6;
+  const perHalf = 4;
+  const perSpread = perHalf * 2;
   const total = orderedIds.length;
   const totalPages = Math.max(1, Math.ceil(total / perSpread));
   const curPage = Math.max(1, Math.min(totalPages, Number(p.page) || 1));
   const start = (curPage - 1) * perSpread;
-  const leftIds = orderedIds.slice(start, start + 3);
-  const rightIds = orderedIds.slice(start + 3, start + 6);
+  const leftIds = orderedIds.slice(start, start + perHalf);
+  const rightIds = orderedIds.slice(start + perHalf, start + perSpread);
+  const safeDossierSearchUrl = buildSafeZhihuSearchUrlClient(`${workspace.meta.query} 经验 真实感受`);
 
   const pagerBar = (
     <div
@@ -1264,7 +1271,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         display: "flex",
         justifyContent: "space-between",
         alignItems: "center",
-        padding: "5px 2px 0",
+        padding: "4px 2px 0",
         borderTop: "1px solid var(--rule-soft)",
         flexShrink: 0
       }}
@@ -1293,6 +1300,26 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     </div>
   );
 
+  const leftFooterNote = (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        padding: "4px 2px 0",
+        borderTop: "1px solid var(--rule-soft)",
+        fontSize: "11.5px",
+        color: "var(--ink-muted)",
+        flexShrink: 0
+      }}
+    >
+      <span>每篇存根均保留原始知乎链接，点击标题或「看知乎原帖」直达核验</span>
+      <span className="num-tab" style={{ fontWeight: 700, color: "var(--ink)" }}>
+        单屏双栏 {perSpread} 篇直排
+      </span>
+    </div>
+  );
+
   const leftDossier = (
     <>
       <AnswerListBox
@@ -1302,14 +1329,16 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         badgeNum="01"
         boxTitle={
           pinnedId && curPage === 1
-            ? `当前查看原帖 [${pinnedId}] 及其他真实回答`
-            : `知乎真实原帖（第 ${start + 1}–${start + leftIds.length} 篇）`
+            ? `当前查看原帖 [${pinnedId}] 及其他真实回答（第 ${start + 1}–${start + leftIds.length} 篇）`
+            : leftIds.length > 0
+              ? `知乎真实原帖（第 ${start + 1}–${start + leftIds.length} 篇）`
+              : "知乎真实原帖存根（暂无已收录条目）"
         }
         page={1}
-        perPage={3}
+        perPage={perHalf}
         hidePager
       />
-      {orient === "portrait" && pagerBar}
+      {orient === "portrait" ? pagerBar : leftFooterNote}
     </>
   );
 
@@ -1321,11 +1350,39 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
           citationIds={rightIds}
           pinnedId={pinnedId}
           badgeNum="02"
-          boxTitle={`知乎真实原帖（第 ${start + 4}–${start + 3 + rightIds.length} 篇）`}
+          boxTitle={`知乎真实原帖（第 ${start + perHalf + 1}–${start + perHalf + rightIds.length} 篇）`}
           page={1}
-          perPage={3}
+          perPage={perHalf}
           hidePager
         />
+      ) : total === 0 ? (
+        <div
+          className="mod-card"
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            gap: "10px"
+          }}
+        >
+          <HollowCinnabarSealSvg size={44} />
+          <div style={{ fontSize: "12.5px", lineHeight: 1.5, color: "var(--ink-body)", maxWidth: "360px" }}>
+            <strong style={{ color: "var(--seal-red)", display: "block", marginBottom: "4px" }}>
+              当前冷门课题暂无已提取的知乎原帖存根
+            </strong>
+            <span>本刊坚持「有真帖不编数」，绝不伪造虚拟答主与假引文。</span>
+          </div>
+          <a
+            className="action-btn is-primary"
+            href={safeDossierSearchUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>前往知乎站内检索「{stripExampleTag(workspace.meta.query)}」</span>
+            <ExtLinkIcon />
+          </a>
+        </div>
       ) : (
         <div
           className="mod-card"
@@ -1349,12 +1406,19 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     </>
   );
 
+  const leftHalfRange =
+    leftIds.length > 0 ? `${start + 1}-${start + leftIds.length}` : "1-4";
+  const rightHalfRange =
+    rightIds.length > 0
+      ? `${start + perHalf + 1}-${start + perHalf + rightIds.length}`
+      : `${start + perHalf + 1}-${start + perSpread}`;
+
   return (
     <DualPlateSpread
       {...commonSpreadProps}
       subTitle={`全部知乎原帖${pinnedId ? ` · 当前查看 [${pinnedId}]` : ""}`}
-      halfLeftLabel="① 上半页 · 知乎原帖 (1-3)"
-      halfRightLabel="② 下半页 · 知乎原帖 (4-6)"
+      halfLeftLabel={`① 上半页 · 知乎原帖 (${leftHalfRange})`}
+      halfRightLabel={`② 下半页 · 知乎原帖 (${rightHalfRange})`}
       leftPlate={leftDossier}
       rightPlate={rightDossier}
     />

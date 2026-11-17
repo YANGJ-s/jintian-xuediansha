@@ -72,6 +72,25 @@ npm run dev
 npm run healthcheck
 ```
 
+## 生产单端口构建与启动（适配知乎 AiWorks / 云容器部署）
+
+生产环境或云容器（如知乎 AiWorks）无需同时维护两个端口，可通过后端网关直接单端口托管前端静态产物与 `/api/*` 接口：
+
+```powershell
+# 1. 编译后端服务（后端服务/dist）并打包前端静态产物（前端界面/dist）
+npm run build
+
+# 2. 启动单端口生产服务（等价于 npm run start --workspace=后端服务）
+npm start
+
+# 3. 浏览器直接单端口访问完整应用
+# http://localhost:3001/
+```
+
+- **单端口静态托管与路由隔离**：当检测到 `前端界面/dist/index.html` 存在时，后端自动挂载静态资源缓存托管与 SPA 前端路由回退，同时对未知 `/api/*` 请求严格返回标准 JSON `404`；可通过 `GET /api/health` 中的 `frontendStaticBuilt: true` 一键核验托管就绪态。
+- **同域 CORS 与 OAuth 生产回跳**：内置同源与本地回环自适应放行，单端口模式下知乎 OAuth 回调（`/api/auth/zhihu/callback`）自动安全回跳至当前站点根路径 `/?oauth=success`（若显式配置公网 `FRONTEND_ORIGIN` 则优先使用配置值）。
+- **打卡与五维偏好落盘持久化**：评委/用户的单课「朱砂核讫章」打卡记录与五维定制偏好自动持久化至 `后端服务/.cache/用户打卡进度.json`（保留最近 500 个会话键），服务重启不丢失进度。
+
 ## 安全红线提醒
 
 - `ZHIHU_ACCESS_SECRET`、`ZHIHU_OAUTH_APP_KEY`、`KANSHAN_LLM_API_KEY`、`DEMO_JUDGE_PASSWORD` 仅保存在本地 `.env` 或云平台环境变量 Secret 中，**严禁写入源码、日志或提交至 Git 仓库**。

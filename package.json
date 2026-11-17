@@ -12,6 +12,7 @@
     "dev:backend": "npm run dev --workspace=后端服务",
     "dev:frontend": "npm run dev --workspace=前端界面",
     "build": "npm run build --workspace=后端服务 && npm run build --workspace=前端界面",
+    "start": "npm run start --workspace=后端服务",
     "typecheck": "npm run typecheck --workspace=后端服务 && npm run typecheck --workspace=前端界面",
     "healthcheck": "node -e \"fetch('http://localhost:'+(process.env.PORT||3001)+'/api/health').then(r=>r.json()).then(d=>{console.log(JSON.stringify(d,null,2));process.exit(d.ok?0:1)}).catch(e=>{console.error(e.message);process.exit(1)})\""
   },

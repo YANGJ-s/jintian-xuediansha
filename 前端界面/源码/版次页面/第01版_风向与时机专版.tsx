@@ -1,6 +1,7 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type {
   BroadsheetRouteState,
+  CitationItem,
   EditionCode,
   OrientMode,
   PresetTopicKey,
@@ -10,14 +11,18 @@ import {
   ArrowRightIcon,
   CheckTickIcon,
   CrossMarkIcon,
-  ExtLinkIcon
+  ExtLinkIcon,
+  HollowCinnabarSealSvg
 } from "../样式与资源/内联矢量印章与图标";
 import { conciseClause, stripExampleTag } from "../状态管理/本地定制与计量引擎";
+import { buildSafeZhihuSearchUrlClient } from "../状态管理/专刊数据适配器";
 import { getCategoryUiCopy, resolveTopicCategory } from "../状态管理/课题分类文案字典";
 import {
+  BatchSwitchBtn,
   CitationBadges,
   DualPlateSpread,
   InlineZhihuPostCard,
+  pickCitationBatch,
   pickDistinctCitations,
   SectionOrderStamp
 } from "./双页对开印版骨架";
@@ -63,6 +68,26 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
   onDrillEdition,
   onOpenCitation
 }) => {
+  const [batchIdx, setBatchIdx] = useState<number>(0);
+  const [viewportH, setViewportH] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerHeight : 900
+  );
+
+  useEffect(() => {
+    setBatchIdx(0);
+  }, [workspace.meta.topicId, workspace.meta.query]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncViewport = () => setViewportH(window.innerHeight);
+    syncViewport();
+    window.addEventListener("resize", syncViewport);
+    return () => window.removeEventListener("resize", syncViewport);
+  }, []);
+
+  const isShortDesktop = viewportH <= 855;
+  const isTallDesktop = viewportH >= 1000;
+
   const category = resolveTopicCategory(workspace);
   const copy = getCategoryUiCopy(category, workspace.meta.query);
 
@@ -71,10 +96,14 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
   const tl = und.timeline;
   const ed = und.entryDecision;
   const ec = und.feedbackPanel.eraContrast;
+  const persp = und.feedbackPanel.perspectives;
 
   const milestones = tl.milestones || [];
   const early0 = ec.earlyBonus?.[0];
   const recent0 = ec.recentOneYear?.[0];
+  const safeTrendSearchUrl = buildSafeZhihuSearchUrlClient(
+    `${workspace.meta.query} 现在入局晚不晚 真实经验`
+  );
 
   // 左页三阶段去重匹配各自答主原帖
   const milestoneCites = useMemo(() => {
@@ -86,17 +115,125 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
     });
   }, [milestones, workspace.citations]);
 
-  // 收集支撑 01 版结论的 6 篇去重真实知乎原帖（桌面双栏 6 篇 / 竖版紧凑 5 篇）
-  const rightDirectPosts = useMemo(() => {
+  // 左页「适合谁 / 劝退谁」下方对称原帖支撑（标准桌面 4 篇 2×2，矮屏桌面 2 篇 1×2，与左页三阶段去重）
+  const fitProofPosts = useMemo(() => {
+    if (orient === "portrait") return [];
+    const targetPairs = isShortDesktop ? 1 : 2;
+    const usedSet = new Set(milestoneCites.filter(Boolean).map((c) => (c as CitationItem).id));
+    const sucEntries: Array<{
+      cite: CitationItem;
+      customQuote?: string;
+      tone: "sage" | "warm";
+      tagText: string;
+    }> = [];
+    const disEntries: Array<{
+      cite: CitationItem;
+      customQuote?: string;
+      tone: "sage" | "warm";
+      tagText: string;
+    }> = [];
+
+    for (const s of persp?.succeeded || []) {
+      if (sucEntries.length >= targetPairs) break;
+      const c = s.citationId ? workspace.citations[s.citationId] : null;
+      if (c && !usedSet.has(c.id)) {
+        usedSet.add(c.id);
+        sucEntries.push({
+          cite: c,
+          customQuote: s.point || c.excerpt,
+          tone: "sage",
+          tagText: "入局实感"
+        });
+      }
+    }
+
+    for (const d of persp?.dissuade || []) {
+      if (disEntries.length >= targetPairs) break;
+      const c = d.citationId ? workspace.citations[d.citationId] : null;
+      if (c && !usedSet.has(c.id)) {
+        usedSet.add(c.id);
+        disEntries.push({
+          cite: c,
+          customQuote: d.point || d.authorRole || c.excerpt,
+          tone: "warm",
+          tagText: "过来人冷水"
+        });
+      }
+    }
+
+    const needMore = targetPairs * 2 - (sucEntries.length + disEntries.length);
+    if (needMore > 0) {
+      const fillers = pickDistinctCitations(
+        workspace.citations,
+        sa.citationIds || [],
+        needMore,
+        Array.from(usedSet)
+      );
+      for (const fc of fillers) {
+        if (sucEntries.length <= disEntries.length && sucEntries.length < targetPairs) {
+          sucEntries.push({ cite: fc, tone: "sage", tagText: "入局实感" });
+        } else {
+          disEntries.push({ cite: fc, tone: "warm", tagText: "防坑提醒" });
+        }
+      }
+    }
+
+    // 按双栏栅格左右对应交错：左列对应「适合谁」（sage），右列对应「劝退谁」（warm）
+    const paired: Array<{
+      cite: CitationItem;
+      customQuote?: string;
+      tone: "sage" | "warm";
+      tagText: string;
+    }> = [];
+    for (let i = 0; i < targetPairs; i += 1) {
+      if (sucEntries[i]) paired.push(sucEntries[i]);
+      if (disEntries[i]) paired.push(disEntries[i]);
+    }
+    return paired;
+  }, [isShortDesktop, milestoneCites, orient, persp?.dissuade, persp?.succeeded, sa.citationIds, workspace.citations]);
+
+  // 右页无刷新批次轮换：桌面端展示 8 篇（双栏 4×2 饱满排布），竖屏乙面展示 5 篇紧凑态，并排除左页已展示原帖实现整版 0 撞帖
+  const targetRightCount = orient === "portrait" ? 5 : 8;
+  const {
+    items: rightDirectPosts,
+    safeBatchIdx,
+    totalBatches
+  } = useMemo(() => {
     const preferredIds: string[] = [
       ...(sa.citationIds || []),
       ...(recent0?.citationId ? [recent0.citationId] : []),
       ...(early0?.citationId ? [early0.citationId] : []),
       ...milestones.flatMap((m) => m.citationIds || [])
     ];
-    const targetCount = orient === "portrait" ? 5 : 6;
-    return pickDistinctCitations(workspace.citations, preferredIds, targetCount, []);
-  }, [early0?.citationId, milestones, orient, recent0?.citationId, sa.citationIds, workspace.citations]);
+    const leftPriorityExclude = Array.from(
+      new Set([
+        ...fitProofPosts.map((p) => p.cite.id),
+        ...milestoneCites.filter(Boolean).map((c) => (c as CitationItem).id)
+      ])
+    );
+    const totalCitPool = Object.keys(workspace.citations || {}).length;
+    const safeExcludeIds = leftPriorityExclude.slice(
+      0,
+      Math.max(0, totalCitPool - targetRightCount)
+    );
+    return pickCitationBatch(
+      workspace.citations,
+      preferredIds,
+      batchIdx,
+      targetRightCount,
+      safeExcludeIds
+    );
+  }, [
+    batchIdx,
+    early0?.citationId,
+    fitProofPosts,
+    milestoneCites,
+    milestones,
+    recent0?.citationId,
+    sa.citationIds,
+    targetRightCount,
+    workspace.citations
+  ]);
 
   const leftPlate = (
     <>
@@ -275,10 +412,16 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
 
       <div
         className="mod-card"
-        style={{ flex: 1, justifyContent: "space-between", gap: "6px" }}
+        style={{
+          flex: 1,
+          minHeight: 0,
+          justifyContent: "flex-start",
+          gap: isShortDesktop ? "5px" : "8px",
+          overflow: "hidden"
+        }}
         data-cc-zone="ed01-fit"
       >
-        <div className="mod-head">
+        <div className="mod-head" style={{ flexShrink: 0 }}>
           <div className="mod-head-left">
             <SectionOrderStamp num="02" tone="ink" size="inner" />
             <h3 className="mod-title">{copy.ed01.fitTitle}</h3>
@@ -286,7 +429,7 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
           <span className="mod-sub-note">过来人掏心窝提醒</span>
         </div>
 
-        <div className="fit-2col-grid">
+        <div className="fit-2col-grid" style={{ flexShrink: 0 }}>
           <div className="fit-box is-yes">
             <div
               style={{
@@ -380,6 +523,43 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
           </div>
         </div>
 
+        {orient !== "portrait" && fitProofPosts.length > 0 && (
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              paddingTop: isShortDesktop ? "4px" : "6px",
+              borderTop: "1px dashed var(--rule-soft)",
+              overflow: "hidden"
+            }}
+          >
+            <div
+              className="open-posts-2col"
+              style={{
+                gap: isShortDesktop ? "6px 14px" : "10px 16px",
+                alignContent: "center"
+              }}
+            >
+              {fitProofPosts.map((item) => (
+                <InlineZhihuPostCard
+                  key={item.cite.id}
+                  citation={item.cite}
+                  customQuote={item.customQuote}
+                  tone={item.tone}
+                  tagText={item.tagText}
+                  linkLabel="原帖"
+                  compact
+                  hideTitle
+                  maxLines={isShortDesktop ? 1 : isTallDesktop ? 3 : 2}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
         <div
           style={{
             display: "flex",
@@ -388,6 +568,7 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
             gap: "8px",
             paddingTop: "5px",
             borderTop: "1px solid var(--rule-soft)",
+            marginTop: "auto",
             flexShrink: 0
           }}
         >
@@ -414,25 +595,46 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
   const rightPlate = (
     <div
       className="mod-card"
-      style={{ flex: 1, justifyContent: "space-between", gap: "8px" }}
+      style={{
+        flex: 1,
+        minHeight: 0,
+        justifyContent: "space-between",
+        gap: isShortDesktop ? "5px" : "7px",
+        overflow: "hidden"
+      }}
       data-cc-zone="ed01-timeline"
     >
-      <div className="mod-head">
-        <div className="mod-head-left">
+      <div className="mod-head" style={{ flexShrink: 0 }}>
+        <div className="mod-head-left" style={{ minWidth: 0 }}>
           <SectionOrderStamp num="03" tone="ink" size="inner" />
-          <h3 className="mod-title">{copy.ed01.rightTitle}</h3>
+          <h3
+            className="mod-title"
+            style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+          >
+            {copy.ed01.rightTitle}
+          </h3>
         </div>
-        <span className="tag-pill is-red num-tab">精选 {rightDirectPosts.length} 篇真实回答直排</span>
+        {totalBatches > 1 ? (
+          <BatchSwitchBtn
+            batchIdx={safeBatchIdx}
+            totalBatches={totalBatches}
+            onSwitch={() => setBatchIdx((prev) => prev + 1)}
+          />
+        ) : (
+          <span className="tag-pill is-red num-tab" style={{ flexShrink: 0 }}>
+            精选 {rightDirectPosts.length} 篇真实回答直排
+          </span>
+        )}
       </div>
 
       {/* 上层：无框精炼左右对比（拆掉套娃方框，仅靠单细竖线与底细横线收口） */}
       <div
         style={{
-          paddingBottom: "7px",
+          paddingBottom: isShortDesktop ? "5px" : "7px",
           borderBottom: "1px solid var(--rule-mid)",
           display: "flex",
           flexDirection: "column",
-          gap: "6px",
+          gap: isShortDesktop ? "4px" : "6px",
           flexShrink: 0
         }}
       >
@@ -441,7 +643,7 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
             fontSize: "11.8px",
             fontWeight: 700,
             color: "var(--ink)",
-            lineHeight: 1.34,
+            lineHeight: 1.32,
             whiteSpace: "nowrap",
             overflow: "hidden",
             textOverflow: "ellipsis"
@@ -465,7 +667,7 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
             style={{
               paddingRight: "12px",
               fontSize: "11.5px",
-              lineHeight: 1.34
+              lineHeight: isShortDesktop ? 1.3 : 1.34
             }}
             onClick={() => onOpenStageProof("early")}
           >
@@ -495,7 +697,7 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
               paddingLeft: "12px",
               borderLeft: "1px solid var(--rule-soft)",
               fontSize: "11.5px",
-              lineHeight: 1.34
+              lineHeight: isShortDesktop ? 1.3 : 1.34
             }}
             onClick={() => onOpenStageProof("recent")}
           >
@@ -522,30 +724,73 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
         </div>
       </div>
 
-      {/* 下层核心区：清爽开放式双栏流直接排列 6 篇（竖版 5 篇）知乎真实原帖回答摘录 */}
-      <div
-        className="open-posts-2col"
-        style={{
-          flex: 1,
-          alignContent: orient === "portrait" ? "space-between" : "flex-start",
-          gap: orient === "portrait" ? "6px" : "20px 20px",
-          paddingTop: orient === "portrait" ? "0" : "4px",
-          overflow: "hidden"
-        }}
-        data-ed01-direct-posts="1"
-      >
-        {rightDirectPosts.map((cite, idx) => (
-          <InlineZhihuPostCard
-            key={cite.id}
-            citation={cite}
-            tone={idx % 3 === 0 ? "warm" : idx % 3 === 1 ? "default" : "sage"}
-            linkLabel="原帖"
-            compact={orient === "portrait"}
-            hideTitle={orient === "portrait"}
-            maxLines={orient === "portrait" ? 1 : 4}
-          />
-        ))}
-      </div>
+      {/* 下层核心区：开放式双栏流排列 8 篇（竖版 5 篇）知乎真实原帖回答摘录，支持换批 */}
+      {rightDirectPosts.length > 0 ? (
+        <div
+          className="open-posts-2col"
+          style={{
+            flex: 1,
+            minHeight: 0,
+            alignContent:
+              orient === "portrait" || rightDirectPosts.length >= 6
+                ? "space-between"
+                : "flex-start",
+            gap:
+              orient === "portrait"
+                ? "6px"
+                : isShortDesktop
+                  ? "7px 14px"
+                  : isTallDesktop
+                    ? "14px 20px"
+                    : "10px 18px",
+            paddingTop: orient === "portrait" ? "0" : "2px",
+            overflow: "hidden"
+          }}
+          data-ed01-direct-posts="1"
+        >
+          {rightDirectPosts.map((cite, idx) => (
+            <InlineZhihuPostCard
+              key={cite.id}
+              citation={cite}
+              tone={idx % 3 === 0 ? "warm" : idx % 3 === 1 ? "default" : "sage"}
+              linkLabel="原帖"
+              compact={orient === "portrait" || isShortDesktop}
+              hideTitle={orient === "portrait" || isShortDesktop}
+              maxLines={orient === "portrait" ? 1 : isShortDesktop ? 2 : isTallDesktop ? 3 : 2}
+            />
+          ))}
+        </div>
+      ) : (
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            gap: "10px",
+            padding: "12px"
+          }}
+        >
+          <HollowCinnabarSealSvg size={42} />
+          <div style={{ fontSize: "12px", lineHeight: 1.48, color: "var(--ink-body)", maxWidth: "340px" }}>
+            <strong style={{ color: "var(--seal-red)", display: "block", marginBottom: "4px" }}>
+              当前冷门课题暂无已提取的知乎实证原帖
+            </strong>
+            <span>拒绝使用大模型虚构答主言论；可前往知乎站内搜索真实讨论。</span>
+          </div>
+          <a
+            className="action-btn is-primary"
+            href={safeTrendSearchUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>去知乎检索「{stripExampleTag(workspace.meta.query)}」</span>
+            <ExtLinkIcon />
+          </a>
+        </div>
+      )}
 
       <div
         style={{
@@ -553,18 +798,27 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
           justifyContent: "space-between",
           alignItems: "center",
           gap: "8px",
-          paddingTop: "5px",
+          paddingTop: isShortDesktop ? "4px" : "5px",
           borderTop: "1px solid var(--rule-soft)",
+          marginTop: "auto",
           flexShrink: 0
         }}
       >
-        <span style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}>
+        <span
+          style={{
+            fontSize: "11.5px",
+            color: "var(--ink-muted)",
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis"
+          }}
+        >
           每条引文均提取自真实知乎回答，点「原帖」一键查看全文
         </span>
         <button
           type="button"
           className="action-btn"
-          style={{ padding: "3px 9px", fontSize: "11.6px" }}
+          style={{ padding: "3px 9px", fontSize: "11.6px", flexShrink: 0 }}
           onClick={() => onDrillEdition("02")}
         >
           <span>下一页：{copy.editionFullNames["02"]}</span>

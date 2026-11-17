@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { AppEnvConfig } from "../环境配置.js";
+import { refineWorkspaceWithKanshanLlm } from "../接口接入/看山大模型客户端.js";
 import {
   ZhihuOpenPlatformClient,
   ZhihuPlatformError
@@ -46,6 +48,7 @@ export interface ResolveOrchestratorInput {
   topicId?: string;
   query?: string;
   preferLiveSearch?: boolean;
+  llmConfigOverride?: Partial<AppEnvConfig>;
 }
 
 export interface ResolveOrchestratorResult {
@@ -1840,7 +1843,12 @@ export async function orchestrateWorkspaceResolve(
         }
 
         const built = buildLiveWorkspaceFromSearchItems(rawQuery, validItems, extraGroups);
-        const sanitized = sanitizeTopicWorkspace(built);
+        const refined = await refineWorkspaceWithKanshanLlm(
+          rawQuery,
+          built,
+          input.llmConfigOverride
+        );
+        const sanitized = sanitizeTopicWorkspace(refined);
         writeLiveCacheEntry(rawQuery, sanitized);
         return {
           matchedBy: "live_search",

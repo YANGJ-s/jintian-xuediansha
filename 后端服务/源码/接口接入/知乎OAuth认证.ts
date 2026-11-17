@@ -1,4 +1,7 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Request, Response } from "express";
 import type { AppEnvConfig } from "../环境配置.js";
 import type {
@@ -10,6 +13,31 @@ import type {
 
 const SESSION_COOKIE_NAME = "jtxds_sid";
 const DEFAULT_SESSION_TTL_SECONDS = 3600 * 6;
+const MAX_PERSISTED_SESSIONS = 500;
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+/**
+ * 兼容 后端服务/源码/接口接入 与 后端服务/dist/接口接入 两种目录深度定位 后端服务 根目录
+ */
+function resolveBackendRootDir(): string {
+  const candidates = [
+    path.resolve(__dirname, "../.."),
+    path.resolve(__dirname, ".."),
+    path.resolve(__dirname, "../../..")
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, "package.json"))) {
+      return dir;
+    }
+  }
+  return path.resolve(__dirname, "../..");
+}
+
+const sessionCacheDir = path.join(resolveBackendRootDir(), ".cache");
+const sessionCacheFile = path.join(sessionCacheDir, "用户会话状态.json");
+const sessionTempFile = path.join(sessionCacheDir, "用户会话状态_写入中.json");
 
 /**
  * 在 JSON.parse 之前从原始 JSON 文本中无损提取 int64 `uid` 为字符串，
@@ -95,6 +123,7 @@ export class ZhihuOAuthManager {
 
   constructor(cfg: AppEnvConfig) {
     this.cfg = cfg;
+    this.loadSessionsFromDisk();
   }
 
   public isOAuthConfigured(): boolean {
@@ -269,6 +298,7 @@ export class ZhihuOAuthManager {
       }
     };
     this.sessions.set(sessionId, session);
+    this.persistSessionsToDisk();
     return session;
   }
 
@@ -303,11 +333,15 @@ export class ZhihuOAuthManager {
       }
     };
     this.sessions.set(sessionId, session);
+    this.persistSessionsToDisk();
     return session;
   }
 
   public getSessionFromRequest(req: Request): AppUserSession | null {
-    this.pruneExpiredSessions();
+    const pruned = this.pruneExpiredSessions();
+    if (pruned > 0) {
+      this.persistSessionsToDisk();
+    }
     const sid = req.cookies?.[SESSION_COOKIE_NAME];
     if (typeof sid !== "string" || !sid) {
       return null;
@@ -318,6 +352,7 @@ export class ZhihuOAuthManager {
     }
     if (Date.now() >= session.expiresAt) {
       this.sessions.delete(sid);
+      this.persistSessionsToDisk();
       return null;
     }
     return session;
@@ -337,7 +372,10 @@ export class ZhihuOAuthManager {
   public destroySession(req: Request, res: Response): void {
     const sid = req.cookies?.[SESSION_COOKIE_NAME];
     if (typeof sid === "string" && sid) {
-      this.sessions.delete(sid);
+      const removed = this.sessions.delete(sid);
+      if (removed) {
+        this.persistSessionsToDisk();
+      }
     }
     res.clearCookie(SESSION_COOKIE_NAME, {
       httpOnly: true,
@@ -366,12 +404,145 @@ export class ZhihuOAuthManager {
     };
   }
 
-  private pruneExpiredSessions(): void {
+  private pruneExpiredSessions(): number {
     const now = Date.now();
+    let removed = 0;
     for (const [sid, sess] of this.sessions.entries()) {
       if (now >= sess.expiresAt) {
         this.sessions.delete(sid);
+        removed += 1;
       }
+    }
+    return removed;
+  }
+
+  /**
+   * 启动时从 后端服务/.cache/用户会话状态.json 恢复未过期的脱敏会话
+   */
+  private loadSessionsFromDisk(): void {
+    try {
+      fs.mkdirSync(sessionCacheDir, { recursive: true });
+      if (!fs.existsSync(sessionCacheFile)) {
+        return;
+      }
+      const raw = fs.readFileSync(sessionCacheFile, "utf-8").trim();
+      if (!raw) {
+        return;
+      }
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return;
+      }
+
+      const now = Date.now();
+      const validSessions: AppUserSession[] = [];
+      for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!key || !val || typeof val !== "object" || Array.isArray(val)) {
+          continue;
+        }
+        const item = val as Record<string, unknown>;
+        const sessionId =
+          typeof item.sessionId === "string" && item.sessionId ? item.sessionId : key;
+        const provider =
+          item.provider === "zhihu_oauth" || item.provider === "demo_judge"
+            ? item.provider
+            : null;
+        const createdAt = typeof item.createdAt === "number" ? item.createdAt : 0;
+        const expiresAt = typeof item.expiresAt === "number" ? item.expiresAt : 0;
+        const rawUser =
+          item.user && typeof item.user === "object" && !Array.isArray(item.user)
+            ? (item.user as Record<string, unknown>)
+            : null;
+
+        if (!provider || !rawUser || expiresAt <= now || typeof rawUser.uid !== "string" || !rawUser.uid) {
+          continue;
+        }
+
+        validSessions.push({
+          sessionId,
+          provider,
+          createdAt,
+          expiresAt,
+          user: {
+            uid: rawUser.uid,
+            displayName: typeof rawUser.displayName === "string" ? rawUser.displayName : "知乎用户",
+            headline: typeof rawUser.headline === "string" ? rawUser.headline : "",
+            avatarUrl: typeof rawUser.avatarUrl === "string" ? rawUser.avatarUrl : "",
+            isDemoJudge: Boolean(rawUser.isDemoJudge)
+          }
+        });
+      }
+
+      validSessions.sort((a, b) => a.createdAt - b.createdAt);
+      const sliced =
+        validSessions.length > MAX_PERSISTED_SESSIONS
+          ? validSessions.slice(validSessions.length - MAX_PERSISTED_SESSIONS)
+          : validSessions;
+      for (const sess of sliced) {
+        this.sessions.set(sess.sessionId, sess);
+      }
+    } catch (err) {
+      console.warn(
+        "[今天学点啥·OAuth会话] 读取用户会话状态缓存失败，已回退为空会话表:",
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  /**
+   * 原子落盘未过期会话至 后端服务/.cache/用户会话状态.json（严格剥离 oauthAccessToken 不写盘，最多保留最近 500 条）
+   */
+  private persistSessionsToDisk(): void {
+    try {
+      this.pruneExpiredSessions();
+      if (this.sessions.size > MAX_PERSISTED_SESSIONS) {
+        const sorted = Array.from(this.sessions.values()).sort(
+          (a, b) => a.createdAt - b.createdAt
+        );
+        const overflow = sorted.length - MAX_PERSISTED_SESSIONS;
+        for (let i = 0; i < overflow; i += 1) {
+          this.sessions.delete(sorted[i].sessionId);
+        }
+      }
+
+      const sanitizedPayload: Record<
+        string,
+        Omit<AppUserSession, "oauthAccessToken">
+      > = {};
+      for (const [sid, sess] of this.sessions.entries()) {
+        sanitizedPayload[sid] = {
+          sessionId: sess.sessionId,
+          provider: sess.provider,
+          createdAt: sess.createdAt,
+          expiresAt: sess.expiresAt,
+          user: {
+            uid: sess.user.uid,
+            displayName: sess.user.displayName,
+            headline: sess.user.headline,
+            avatarUrl: sess.user.avatarUrl,
+            isDemoJudge: sess.user.isDemoJudge
+          }
+        };
+      }
+
+      fs.mkdirSync(sessionCacheDir, { recursive: true });
+      const serialized = JSON.stringify(sanitizedPayload, null, 2);
+      fs.writeFileSync(sessionTempFile, serialized, "utf-8");
+      try {
+        fs.renameSync(sessionTempFile, sessionCacheFile);
+      } catch {
+        fs.writeFileSync(sessionCacheFile, serialized, "utf-8");
+        try {
+          fs.unlinkSync(sessionTempFile);
+        } catch {
+          // 忽略临时文件清理异常
+        }
+      }
+    } catch (err) {
+      console.warn(
+        "[今天学点啥·OAuth会话] 写入用户会话状态缓存失败:",
+        err instanceof Error ? err.message : err
+      );
     }
   }
 }

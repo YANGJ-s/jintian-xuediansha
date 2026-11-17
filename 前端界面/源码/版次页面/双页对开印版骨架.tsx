@@ -536,133 +536,236 @@ export const AnswerListBox: React.FC<AnswerListBoxProps> = ({
   hidePager = false,
   onChangePage
 }) => {
+  const [viewportH, setViewportH] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerHeight : 900
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleResize = () => setViewportH(window.innerHeight);
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  const isShortDesktop = viewportH <= 855;
+  const isTallDesktop = viewportH >= 1000;
+  const isDense = perPage >= 4;
+  const isCompact = isDense || isShortDesktop;
+  const isUltraDense = isDense && isShortDesktop;
+  const excerptClamp = isDense ? (isTallDesktop ? 3 : 2) : isShortDesktop ? 2 : 3;
+
   const allIds =
-    citationIds && citationIds.length > 0 ? citationIds : Object.keys(citationsMap || {});
+    citationIds && citationIds.length > 0
+      ? citationIds.filter((id) => Boolean(citationsMap?.[id]))
+      : Object.keys(citationsMap || {});
   const total = allIds.length;
   const totalPages = Math.max(1, Math.ceil(total / perPage));
   const safePage = Math.max(1, Math.min(totalPages, page));
   const start = (safePage - 1) * perPage;
   const sliceIds = allIds.slice(start, start + perPage);
+  const isFullSlice = sliceIds.length >= perPage && perPage >= 3;
 
   return (
-    <div className="mod-card" style={{ flex: 1, justifyContent: "space-between" }}>
-      <div className="mod-head">
-        <div className="mod-head-left">
+    <div
+      className="mod-card"
+      style={{
+        flex: 1,
+        minHeight: 0,
+        justifyContent: "flex-start",
+        gap: isUltraDense ? "4px" : isCompact ? "6px" : "8px",
+        overflow: "hidden"
+      }}
+    >
+      <div
+        className="mod-head"
+        style={isUltraDense ? { paddingBottom: "3px", flexShrink: 0 } : { flexShrink: 0 }}
+      >
+        <div className="mod-head-left" style={{ minWidth: 0 }}>
           <SectionOrderStamp num={badgeNum} tone="red" size="inner" />
-          <h3 className="mod-title">{boxTitle}</h3>
+          <h3
+            className="mod-title"
+            style={{
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis"
+            }}
+          >
+            {boxTitle}
+          </h3>
         </div>
-        <span className="tag-pill num-tab">共 {total} 篇真帖</span>
+        <span className="tag-pill num-tab" style={{ flexShrink: 0 }}>
+          共 {total} 篇真帖
+        </span>
       </div>
 
-      <div className="answer-list-wrap">
-        {sliceIds.map((cid) => {
-          const c = citationsMap[cid];
-          if (!c) return null;
-          const isPinned = cid === pinnedId;
-          const cleanTitle = stripExampleTag(c.title).replace(/\s*-\s*知乎\s*$/i, "");
-          const votes = Number(c.upvotes || 0);
-          const comments = Number(c.comments || 0);
+      <div
+        className="answer-list-wrap"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: isFullSlice ? "space-between" : "flex-start",
+          gap: isUltraDense ? "4px" : isCompact ? "6px" : "10px",
+          overflow: "hidden"
+        }}
+      >
+        {sliceIds.length === 0 ? (
+          <div
+            style={{
+              padding: "10px 0 10px 10px",
+              borderLeft: "2px solid var(--rule-mid)",
+              borderBottom: "1px dashed var(--rule-soft)",
+              fontSize: "12px",
+              lineHeight: 1.5,
+              color: "var(--ink-muted)"
+            }}
+          >
+            <strong style={{ color: "var(--ink)", display: "block", marginBottom: "2px" }}>
+              当前条目暂无已收录的知乎原帖摘录
+            </strong>
+            <span>拒绝编造虚假引文；可点击顶部「搜别的话题」切换课题或前往知乎站内检索。</span>
+          </div>
+        ) : (
+          sliceIds.map((cid) => {
+            const c = citationsMap[cid];
+            if (!c) return null;
+            const isPinned = cid === pinnedId;
+            const cleanTitle = stripExampleTag(c.title).replace(/\s*-\s*知乎\s*$/i, "");
+            const votes = Number(c.upvotes || 0);
+            const comments = Number(c.comments || 0);
 
-          return (
-            <article
-              key={cid}
-              className={`answer-card${isPinned ? " is-pinned" : ""}`}
-              data-cc-zone="answer-card"
-              data-zhihu-post-card={c.id}
-            >
-              <div>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "baseline",
-                    gap: "8px",
-                    marginBottom: "2px",
-                    fontSize: "11.6px"
-                  }}
-                >
+            return (
+              <article
+                key={cid}
+                className={`answer-card${isPinned ? " is-pinned" : ""}`}
+                data-cc-zone="answer-card"
+                data-zhihu-post-card={c.id}
+                style={
+                  isCompact
+                    ? {
+                        paddingTop: isUltraDense ? "3px" : "5px",
+                        paddingBottom: isUltraDense ? "4px" : "5px",
+                        minHeight: 0
+                      }
+                    : undefined
+                }
+              >
+                <div>
                   <div
                     style={{
                       display: "flex",
+                      justifyContent: "space-between",
                       alignItems: "baseline",
-                      gap: "6px",
-                      minWidth: 0,
-                      overflow: "hidden"
+                      gap: "8px",
+                      marginBottom: isCompact ? "1px" : "2px",
+                      fontSize: isUltraDense ? "11.2px" : "11.6px",
+                      lineHeight: 1.25
                     }}
                   >
-                    <strong style={{ color: "var(--ink)", flexShrink: 0 }}>
-                      @{stripExampleTag(c.authorName)}
-                    </strong>
-                    {votes > 0 && (
-                      <span
-                        className="num-tab"
-                        style={{ color: "var(--seal-red)", fontWeight: 800, flexShrink: 0 }}
-                      >
-                        · <ThumbUpVoteIcon /> {votes} 赞
-                      </span>
-                    )}
-                    {comments > 0 && (
-                      <span className="num-tab desktop-only" style={{ color: "var(--ink-muted)" }}>
-                        · {comments} 评
-                      </span>
-                    )}
-                    {c.authorBadge && (
-                      <span
-                        className="desktop-only"
-                        style={{
-                          color: "var(--ink-muted)",
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis"
-                        }}
-                      >
-                        · {conciseClause(c.authorBadge, 16)}
-                      </span>
-                    )}
-                    {isPinned && (
-                      <span className="tag-pill is-red" style={{ flexShrink: 0 }}>
-                        · 当前定位
-                      </span>
-                    )}
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "baseline",
+                        gap: "6px",
+                        minWidth: 0,
+                        overflow: "hidden",
+                        whiteSpace: "nowrap"
+                      }}
+                    >
+                      <strong style={{ color: "var(--ink)", flexShrink: 0 }}>
+                        @{stripExampleTag(c.authorName)}
+                      </strong>
+                      {votes > 0 && (
+                        <span
+                          className="num-tab"
+                          style={{ color: "var(--seal-red)", fontWeight: 800, flexShrink: 0 }}
+                        >
+                          · <ThumbUpVoteIcon /> {votes} 赞
+                        </span>
+                      )}
+                      {comments > 0 && (
+                        <span className="num-tab desktop-only" style={{ color: "var(--ink-muted)" }}>
+                          · {comments} 评
+                        </span>
+                      )}
+                      {c.authorBadge && (
+                        <span
+                          className="desktop-only"
+                          style={{
+                            color: "var(--ink-muted)",
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis"
+                          }}
+                        >
+                          · {conciseClause(c.authorBadge, 16)}
+                        </span>
+                      )}
+                      {isPinned && (
+                        <span className="tag-pill is-red" style={{ flexShrink: 0 }}>
+                          · 当前定位
+                        </span>
+                      )}
+                    </div>
+
+                    <a
+                      className="inline-orig-link"
+                      style={{ flexShrink: 0 }}
+                      href={c.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span>看知乎原帖</span>
+                      <ExtLinkIcon />
+                    </a>
                   </div>
 
                   <a
-                    className="inline-orig-link"
                     href={c.url}
                     target="_blank"
                     rel="noopener noreferrer"
+                    style={{
+                      fontWeight: 800,
+                      fontSize: isUltraDense ? "11.9px" : isDense ? "12.2px" : "12.8px",
+                      lineHeight: isCompact ? 1.25 : 1.3,
+                      color: "var(--ink)",
+                      display: "block",
+                      marginBottom: isCompact ? "2px" : "3px",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      textDecoration: "none"
+                    }}
+                    title={cleanTitle}
                   >
-                    <span>看知乎原帖</span>
-                    <ExtLinkIcon />
+                    {cleanTitle}
                   </a>
+
+                  <p
+                    className="answer-excerpt"
+                    style={
+                      isCompact
+                        ? {
+                            margin: 0,
+                            fontSize: isUltraDense ? "11.3px" : "11.6px",
+                            lineHeight: isUltraDense ? 1.3 : 1.35,
+                            display: "-webkit-box",
+                            WebkitBoxOrient: "vertical",
+                            WebkitLineClamp: excerptClamp,
+                            overflow: "hidden"
+                          }
+                        : undefined
+                    }
+                  >
+                    “{stripExampleTag(c.excerpt)}”
+                  </p>
                 </div>
-
-                <a
-                  href={c.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    fontWeight: 800,
-                    fontSize: "12.8px",
-                    lineHeight: 1.3,
-                    color: "var(--ink)",
-                    display: "block",
-                    marginBottom: "3px",
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    textDecoration: "none"
-                  }}
-                  title={cleanTitle}
-                >
-                  {cleanTitle}
-                </a>
-
-                <p className="answer-excerpt">“{stripExampleTag(c.excerpt)}”</p>
-              </div>
-            </article>
-          );
-        })}
+              </article>
+            );
+          })
+        )}
       </div>
 
       {!hidePager && totalPages > 1 && (
@@ -671,8 +774,9 @@ export const AnswerListBox: React.FC<AnswerListBoxProps> = ({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            paddingTop: "4px",
+            paddingTop: isUltraDense ? "3px" : "4px",
             borderTop: "1px solid var(--rule-soft)",
+            marginTop: "auto",
             flexShrink: 0
           }}
         >

@@ -32,11 +32,13 @@ import {
 import { buildSafeZhihuSearchUrlClient, getTopicArt } from "../状态管理/专刊数据适配器";
 import { getCategoryUiCopy, resolveTopicCategory } from "../状态管理/课题分类文案字典";
 import {
+  BatchSwitchBtn,
   CaseSearchHeaderBlock,
   CopperplateEngravingFigure,
   DualPlateSpread,
   HatchedProgressBar,
   InlineZhihuPostCard,
+  pickCitationBatch,
   pickDistinctCitations,
   SectionOrderStamp
 } from "./双页对开印版骨架";
@@ -98,10 +100,30 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
   onGoBack
 }) => {
   const [searchInput, setSearchInput] = useState<string>(topicKey === "cold" ? coldQuery : "");
+  const [batch05Idx, setBatch05Idx] = useState<number>(0);
+  const [viewportH, setViewportH] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerHeight : 900
+  );
 
   useEffect(() => {
     setSearchInput(topicKey === "cold" ? coldQuery : "");
   }, [topicKey, coldQuery]);
+
+  useEffect(() => {
+    setBatch05Idx(0);
+  }, [workspace.meta.topicId, workspace.meta.query]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncViewport = () => setViewportH(window.innerHeight);
+    syncViewport();
+    window.addEventListener("resize", syncViewport);
+    return () => window.removeEventListener("resize", syncViewport);
+  }, []);
+
+  const isShortDesktop = viewportH <= 855;
+  const isTallDesktop = viewportH >= 1000;
+  const target05Count = orient === "portrait" ? 3 : isShortDesktop ? 4 : 5;
 
   const category = resolveTopicCategory(workspace);
   const copy = getCategoryUiCopy(category, workspace.meta.query);
@@ -133,79 +155,114 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
   const disList = fb.perspectives?.dissuade || [];
   const sucList = fb.perspectives?.succeeded || [];
 
-  // 去重选取全头版 6–7 条知乎真实原帖（01 区 2 条 + 05 区 4 条 + 02 区 1 条）
-  const { leadPosts, column05Posts, statHighlightPost, stepCiteList } = useMemo(() => {
+  // 去重选取全头版真实原帖，并支持 05 区按批次无刷新轮换全部 40–46 篇知乎真帖
+  const {
+    leadPosts,
+    column05Posts,
+    safeBatch05Idx,
+    total05Batches,
+    statHighlightPost,
+    stepCiteList
+  } = useMemo(() => {
     const stagePreferred = [
       ...(und.stageAssessment.citationIds || []),
       ...milestones.flatMap((m) => m.citationIds || [])
     ];
     const pickedLead = pickDistinctCitations(workspace.citations, stagePreferred, 2, []);
-    const usedIds = pickedLead.map((c) => c.id);
+    const leadIdSet = new Set(pickedLead.map((c) => c.id));
 
-    // 05 区：优先选取 2 条防坑冷水 + 2 条实操经验，共 4 条完全不重复原帖
+    // 建立防坑冷水与实操经验的定制摘要及色调索引
+    const quoteMetaMap: Record<
+      string,
+      { customQuote?: string; tone: "warm" | "sage" | "default"; tagText: string }
+    > = {};
+    const disIds: string[] = [];
+    const sucIds: string[] = [];
+
+    for (const d of disList) {
+      if (!d.citationId || !workspace.citations[d.citationId]) continue;
+      if (!quoteMetaMap[d.citationId]) {
+        quoteMetaMap[d.citationId] = {
+          customQuote: d.point || workspace.citations[d.citationId].excerpt,
+          tone: "warm",
+          tagText: "防坑"
+        };
+      }
+      disIds.push(d.citationId);
+    }
+
+    for (const s of sucList) {
+      if (!s.citationId || !workspace.citations[s.citationId]) continue;
+      if (!quoteMetaMap[s.citationId]) {
+        quoteMetaMap[s.citationId] = {
+          customQuote: s.point || workspace.citations[s.citationId].excerpt,
+          tone: "sage",
+          tagText: "经验"
+        };
+      }
+      sucIds.push(s.citationId);
+    }
+
+    // 交替编排防坑与经验优先队列，确保第 1 批与 01 区不重复且视角均衡，后续批次覆盖全量真帖
+    const interleavedPersp: string[] = [];
+    const maxLen = Math.max(disIds.length, sucIds.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      if (disIds[i] && !leadIdSet.has(disIds[i])) interleavedPersp.push(disIds[i]);
+      if (sucIds[i] && !leadIdSet.has(sucIds[i])) interleavedPersp.push(sucIds[i]);
+    }
+
+    const leadIds = pickedLead.map((c) => c.id);
+    const totalCitPool = Object.keys(workspace.citations || {}).length;
+    const batchExcludeIds = leadIds.slice(0, Math.max(0, totalCitPool - target05Count));
+
+    const middlePool = [
+      ...painBuckets.flatMap((b) => b.citationIds),
+      ...useBuckets.flatMap((b) => b.citationIds),
+      ...nodes.flatMap((n) => n.citationIds || []),
+      ...Object.keys(workspace.citations || {})
+    ].filter((id) => !leadIdSet.has(id));
+
+    const preferred05Queue = [...interleavedPersp, ...middlePool];
+    const batchRes = pickCitationBatch(
+      workspace.citations,
+      preferred05Queue,
+      batch05Idx,
+      target05Count,
+      batchExcludeIds
+    );
+
+    // 02 区代表统计原帖：严格排除 01 区 leadPosts 与当前批次 column05Posts 已占用的全部 ID，确保全头版 0 撞帖
+    const statPref = [
+      ...(useBuckets[0]?.citationIds || []),
+      ...(painBuckets[0]?.citationIds || [])
+    ];
+    const statExcludeIds = Array.from(
+      new Set([...leadIds, ...batchRes.items.map((c) => c.id)])
+    );
+    const pickedStat =
+      pickDistinctCitations(workspace.citations, statPref, 1, statExcludeIds)[0] || null;
+
     const quoteEntries: Array<{
       cite: CitationItem;
       customQuote?: string;
       tone: "warm" | "sage" | "default";
       tagText: string;
-    }> = [];
-
-    for (const d of disList) {
-      if (quoteEntries.length >= 2) break;
-      const c = d.citationId ? workspace.citations[d.citationId] : null;
-      if (c && !usedIds.includes(c.id)) {
-        usedIds.push(c.id);
-        quoteEntries.push({
-          cite: c,
-          customQuote: d.point || c.excerpt,
-          tone: "warm",
-          tagText: "防坑"
-        });
+    }> = batchRes.items.map((cite, idx) => {
+      const meta = quoteMetaMap[cite.id];
+      if (meta) {
+        return {
+          cite,
+          customQuote: meta.customQuote,
+          tone: meta.tone,
+          tagText: meta.tagText
+        };
       }
-    }
-
-    for (const s of sucList) {
-      if (quoteEntries.length >= 4) break;
-      const c = s.citationId ? workspace.citations[s.citationId] : null;
-      if (c && !usedIds.includes(c.id)) {
-        usedIds.push(c.id);
-        quoteEntries.push({
-          cite: c,
-          customQuote: s.point || c.excerpt,
-          tone: "sage",
-          tagText: "经验"
-        });
-      }
-    }
-
-    if (quoteEntries.length < 4) {
-      const extraPool = [
-        ...painBuckets.flatMap((b) => b.citationIds),
-        ...useBuckets.flatMap((b) => b.citationIds),
-        ...nodes.flatMap((n) => n.citationIds || [])
-      ];
-      const fillers = pickDistinctCitations(
-        workspace.citations,
-        extraPool,
-        4 - quoteEntries.length,
-        usedIds
-      );
-      fillers.forEach((fc, idx) => {
-        usedIds.push(fc.id);
-        quoteEntries.push({
-          cite: fc,
-          tone: idx % 2 === 0 ? "warm" : "sage",
-          tagText: idx % 2 === 0 ? "实话" : "实操"
-        });
-      });
-    }
-
-    // 02 区代表统计原帖（第 7 条去重真帖）
-    const statPref = [
-      ...(useBuckets[0]?.citationIds || []),
-      ...(painBuckets[0]?.citationIds || [])
-    ];
-    const pickedStat = pickDistinctCitations(workspace.citations, statPref, 1, usedIds)[0] || null;
+      return {
+        cite,
+        tone: idx % 2 === 0 ? "warm" : "sage",
+        tagText: idx % 2 === 0 ? "实录" : "实操"
+      };
+    });
 
     // 04 区 4 个步骤各自去重匹配不同知乎答主原帖
     const stepUsed: string[] = [];
@@ -218,15 +275,19 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
     return {
       leadPosts: pickedLead,
       column05Posts: quoteEntries,
+      safeBatch05Idx: batchRes.safeBatchIdx,
+      total05Batches: batchRes.totalBatches,
       statHighlightPost: pickedStat,
       stepCiteList
     };
   }, [
+    batch05Idx,
     disList,
     milestones,
     nodes,
     painBuckets,
     sucList,
+    target05Count,
     und.stageAssessment.citationIds,
     useBuckets,
     workspace.citations
@@ -527,37 +588,64 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
 
         <article
           className="mod-card"
-          style={{ flex: 1, justifyContent: "space-between", gap: "5px" }}
+          style={{ flex: 1, justifyContent: "space-between", gap: "5px", minHeight: 0 }}
         >
           <div className="mod-head">
-            <div className="mod-head-left">
+            <div className="mod-head-left" style={{ minWidth: 0 }}>
               <SectionOrderStamp num="05" tone="ink" />
-              <h3 className="mod-title">知乎过来人真话 &amp; 提问草稿</h3>
+              <h3
+                className="mod-title"
+                style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+              >
+                知乎真话 &amp; 提问草稿
+              </h3>
             </div>
-            <button
-              type="button"
-              className="action-btn is-ghost"
-              style={{ fontSize: "11.5px" }}
-              onClick={() => onOpenDossier("")}
-            >
-              全部 {workspace.meta.sampleSize} 篇 ▸
-            </button>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
-            {column05Posts.slice(0, 3).map((q) => (
-              <InlineZhihuPostCard
-                key={q.cite.id}
-                citation={q.cite}
-                customQuote={q.customQuote}
-                tone={q.tone}
-                tagText={q.tagText}
-                linkLabel="原帖"
-                compact
-                hideTitle
-                maxLines={1}
+            <div style={{ display: "flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
+              <BatchSwitchBtn
+                batchIdx={safeBatch05Idx}
+                totalBatches={total05Batches}
+                shortLabel
+                onSwitch={() => setBatch05Idx((prev) => prev + 1)}
               />
-            ))}
+              <button
+                type="button"
+                className="action-btn is-ghost"
+                style={{ fontSize: "11.5px" }}
+                onClick={() => onOpenDossier("")}
+              >
+                全 {workspace.meta.sampleSize} 篇 ▸
+              </button>
+            </div>
           </div>
+          {column05Posts.length > 0 ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+              {column05Posts.slice(0, 3).map((q) => (
+                <InlineZhihuPostCard
+                  key={q.cite.id}
+                  citation={q.cite}
+                  customQuote={q.customQuote}
+                  tone={q.tone}
+                  tagText={q.tagText}
+                  linkLabel="原帖"
+                  compact
+                  hideTitle
+                  maxLines={1}
+                />
+              ))}
+            </div>
+          ) : (
+            <div
+              style={{
+                padding: "6px 0 6px 8px",
+                borderLeft: "2px solid var(--rule-mid)",
+                fontSize: "11.5px",
+                lineHeight: 1.38,
+                color: "var(--ink-muted)"
+              }}
+            >
+              当前冷门课题暂无已收录原帖，拒绝编造假引文；可复制下方提问草稿直接去知乎发问。
+            </div>
+          )}
           <div
             style={{
               display: "flex",
@@ -891,7 +979,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
             {miniTimelineNode}
 
             {/* 01 区并排双栏展示 2 条高赞定调知乎原帖真话 */}
-            {leadPosts.length > 0 && (
+            {leadPosts.length > 0 ? (
               <div className="open-posts-2col" style={{ paddingTop: "2px" }}>
                 {leadPosts.map((cite, idx) => (
                   <InlineZhihuPostCard
@@ -902,9 +990,20 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
                     linkLabel="原帖"
                     compact
                     hideTitle
-                    maxLines={2}
+                    maxLines={isShortDesktop ? 2 : isTallDesktop ? 3 : 2}
                   />
                 ))}
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: "4px 0 4px 10px",
+                  borderLeft: "2px solid var(--rule-mid)",
+                  fontSize: "11.5px",
+                  color: "var(--ink-muted)"
+                }}
+              >
+                当前冷门课题暂无高赞定调原帖摘录，拒绝编造虚拟答主引文。
               </div>
             )}
           </article>
@@ -927,7 +1026,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
               </button>
             </div>
 
-            <div className="fp-bars-split">
+            <div className="fp-bars-split" style={{ flex: 1, alignContent: "center" }}>
               <div className="fp-bars-col is-left">
                 <div
                   style={{
@@ -967,7 +1066,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
                 tagText="高频反馈"
                 linkLabel="看原帖"
                 compact
-                maxLines={1}
+                maxLines={isShortDesktop ? 1 : 2}
               />
             )}
           </article>
@@ -1084,40 +1183,97 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
             )}
           </article>
 
-          {/* 05 板块：无框轻盈排布 4 条不同视角的真实知乎答主原帖摘录 */}
-          <article className="fp-block" style={{ flex: 1, gap: "6px" }} data-cc-zone="fp-05">
+          {/* 05 板块：无框轻盈排布 4–5 条不同视角的真实知乎答主原帖摘录，支持无刷新换批 */}
+          <article
+            className="fp-block"
+            style={{ flex: 1, minHeight: 0, gap: isShortDesktop ? "4px" : "6px" }}
+            data-cc-zone="fp-05"
+          >
             <div className="mod-head">
-              <div className="mod-head-left">
+              <div className="mod-head-left" style={{ minWidth: 0 }}>
                 <SectionOrderStamp num="05" tone="ink" />
-                <h3 className="mod-title" style={{ fontSize: "14.5px" }}>
+                <h3
+                  className="mod-title"
+                  style={{
+                    fontSize: "14.5px",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis"
+                  }}
+                >
                   {copy.ed00.s05Title}
                 </h3>
               </div>
-              <button
-                type="button"
-                className="action-btn is-ghost"
-                style={{ fontSize: "11.5px" }}
-                data-open-dossier="all"
-                onClick={() => onOpenDossier("")}
-              >
-                全部 {workspace.meta.sampleSize} 篇 ▸
-              </button>
+              {total05Batches > 1 ? (
+                <BatchSwitchBtn
+                  batchIdx={safeBatch05Idx}
+                  totalBatches={total05Batches}
+                  shortLabel
+                  onSwitch={() => setBatch05Idx((prev) => prev + 1)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="action-btn is-ghost"
+                  style={{ fontSize: "11.5px", flexShrink: 0 }}
+                  onClick={() => onOpenDossier("")}
+                >
+                  全部 {workspace.meta.sampleSize} 篇 ▸
+                </button>
+              )}
             </div>
 
-            <div className="fp-quotes-column">
-              {column05Posts.map((item) => (
-                <InlineZhihuPostCard
-                  key={item.cite.id}
-                  citation={item.cite}
-                  customQuote={item.customQuote}
-                  tone={item.tone}
-                  tagText={item.tagText}
-                  linkLabel="原帖"
-                  compact
-                  maxLines={2}
-                />
-              ))}
-            </div>
+            {column05Posts.length > 0 ? (
+              <div
+                className="fp-quotes-column"
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent:
+                    column05Posts.length >= target05Count ? "space-between" : "flex-start",
+                  gap: isShortDesktop ? "4px" : "6px",
+                  overflow: "hidden"
+                }}
+              >
+                {column05Posts.map((item) => (
+                  <InlineZhihuPostCard
+                    key={item.cite.id}
+                    citation={item.cite}
+                    customQuote={item.customQuote}
+                    tone={item.tone}
+                    tagText={item.tagText}
+                    linkLabel="原帖"
+                    compact
+                    hideTitle={isShortDesktop}
+                    maxLines={isTallDesktop ? 3 : 2}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div
+                style={{
+                  flex: 1,
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "center",
+                  padding: "8px 0 8px 10px",
+                  borderLeft: "2px solid var(--rule-mid)",
+                  fontSize: "11.6px",
+                  lineHeight: 1.45,
+                  color: "var(--ink-body)",
+                  gap: "6px"
+                }}
+              >
+                <strong style={{ color: "var(--seal-red)" }}>
+                  当前冷门课题暂无已提取的过来人回答
+                </strong>
+                <span style={{ color: "var(--ink-muted)" }}>
+                  本刊坚持「有真帖不编数」，不生成虚拟语录；可复制右侧草稿去知乎发起首问。
+                </span>
+              </div>
+            )}
 
             <div
               style={{
@@ -1126,17 +1282,27 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
                 alignItems: "center",
                 paddingTop: "4px",
                 borderTop: "1px solid var(--rule-soft)",
-                fontSize: "11.5px"
+                fontSize: "11.5px",
+                marginTop: "auto",
+                flexShrink: 0
               }}
             >
-              <span style={{ color: "var(--ink-muted)" }}>防坑冷水 × 跑通经验</span>
+              <button
+                type="button"
+                className="action-btn is-ghost"
+                style={{ fontSize: "11.5px" }}
+                data-open-dossier="all"
+                onClick={() => onOpenDossier("")}
+              >
+                <span>全部 {workspace.meta.sampleSize} 篇原帖 ▸</span>
+              </button>
               <button
                 type="button"
                 className="action-btn is-ghost"
                 style={{ fontSize: "11.6px", fontWeight: 800 }}
                 onClick={() => onDrillEdition("03")}
               >
-                <span>去 03 看双栏原话大墙 ▸</span>
+                <span>去 03 看原话大墙 ▸</span>
               </button>
             </div>
           </article>

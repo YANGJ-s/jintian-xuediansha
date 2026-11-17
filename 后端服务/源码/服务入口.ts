@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
@@ -13,27 +16,217 @@ import { orchestrateWorkspaceResolve } from "./管线/实时检索编排器.js";
 import { listCuratedSeeds } from "./管线/馆藏种子加载器.js";
 import type { QuotaApiId } from "./数据类型/专刊契约.js";
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+/**
+ * 解析后端服务工程根目录（兼容开发态 后端服务/源码/服务入口.ts 与编译态 后端服务/dist/服务入口.js）
+ */
+function resolveBackendRootDir(): string {
+  const oneUp = path.resolve(__dirname, "..");
+  if (fs.existsSync(path.join(oneUp, "package.json"))) {
+    return oneUp;
+  }
+  const twoUp = path.resolve(__dirname, "../..");
+  if (fs.existsSync(path.join(twoUp, "package.json"))) {
+    return twoUp;
+  }
+  return oneUp;
+}
+
+/**
+ * 探测前端构建产物目录 前端界面/dist（校验 index.html 存在后返回绝对路径）
+ */
+function resolveFrontendDistDir(backendRoot: string): string | null {
+  const candidates = [
+    path.resolve(backendRoot, "../前端界面/dist"),
+    path.resolve(__dirname, "../../前端界面/dist"),
+    path.resolve(__dirname, "../../../前端界面/dist"),
+    path.resolve(process.cwd(), "前端界面/dist"),
+    path.resolve(process.cwd(), "../前端界面/dist")
+  ];
+  const visited = new Set<string>();
+  for (const candidate of candidates) {
+    if (visited.has(candidate)) continue;
+    visited.add(candidate);
+    if (fs.existsSync(path.join(candidate, "index.html"))) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+interface UserProgressRecord {
+  checkedNodeIds: Record<string, string[]>;
+  preferences?: Record<string, unknown>;
+  updatedAt: string;
+}
+
+const MAX_PROGRESS_SESSIONS = 500;
+const backendRootDir = resolveBackendRootDir();
+const frontendDistDir = resolveFrontendDistDir(backendRootDir);
+const progressCacheDir = path.join(backendRootDir, ".cache");
+const progressCacheFile = path.join(progressCacheDir, "用户打卡进度.json");
+const progressTempFile = path.join(progressCacheDir, "用户打卡进度_写入中.json");
+
+function loadUserProgressStore(): Map<string, UserProgressRecord> {
+  const store = new Map<string, UserProgressRecord>();
+  try {
+    fs.mkdirSync(progressCacheDir, { recursive: true });
+    if (!fs.existsSync(progressCacheFile)) {
+      return store;
+    }
+    const raw = fs.readFileSync(progressCacheFile, "utf-8").trim();
+    if (!raw) {
+      return store;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return store;
+    }
+
+    const entries: Array<[string, UserProgressRecord]> = [];
+    for (const [ownerKey, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!ownerKey || !val || typeof val !== "object" || Array.isArray(val)) {
+        continue;
+      }
+      const item = val as Record<string, unknown>;
+      const normalizedChecked: Record<string, string[]> = {};
+      if (
+        item.checkedNodeIds &&
+        typeof item.checkedNodeIds === "object" &&
+        !Array.isArray(item.checkedNodeIds)
+      ) {
+        for (const [topicKey, nodeList] of Object.entries(
+          item.checkedNodeIds as Record<string, unknown>
+        )) {
+          if (Array.isArray(nodeList)) {
+            normalizedChecked[topicKey] = Array.from(
+              new Set(nodeList.filter((x): x is string => typeof x === "string"))
+            );
+          }
+        }
+      }
+      const preferences =
+        item.preferences &&
+        typeof item.preferences === "object" &&
+        !Array.isArray(item.preferences)
+          ? (item.preferences as Record<string, unknown>)
+          : undefined;
+      const updatedAt =
+        typeof item.updatedAt === "string" && item.updatedAt
+          ? item.updatedAt
+          : new Date(0).toISOString();
+
+      entries.push([
+        ownerKey,
+        {
+          checkedNodeIds: normalizedChecked,
+          ...(preferences ? { preferences } : {}),
+          updatedAt
+        }
+      ]);
+    }
+
+    entries.sort((a, b) => a[1].updatedAt.localeCompare(b[1].updatedAt));
+    const sliced =
+      entries.length > MAX_PROGRESS_SESSIONS
+        ? entries.slice(entries.length - MAX_PROGRESS_SESSIONS)
+        : entries;
+    for (const [k, v] of sliced) {
+      store.set(k, v);
+    }
+  } catch (err) {
+    console.warn(
+      "[今天学点啥·后端网关] 读取用户打卡进度缓存失败，已回退为空对象:",
+      err instanceof Error ? err.message : err
+    );
+  }
+  return store;
+}
+
+function persistUserProgressStore(store: Map<string, UserProgressRecord>): void {
+  try {
+    if (store.size > MAX_PROGRESS_SESSIONS) {
+      const sorted = Array.from(store.entries()).sort((a, b) =>
+        a[1].updatedAt.localeCompare(b[1].updatedAt)
+      );
+      const overflow = sorted.length - MAX_PROGRESS_SESSIONS;
+      for (let i = 0; i < overflow; i += 1) {
+        store.delete(sorted[i][0]);
+      }
+    }
+
+    fs.mkdirSync(progressCacheDir, { recursive: true });
+    const serialized = JSON.stringify(Object.fromEntries(store), null, 2);
+    fs.writeFileSync(progressTempFile, serialized, "utf-8");
+    try {
+      fs.renameSync(progressTempFile, progressCacheFile);
+    } catch {
+      fs.writeFileSync(progressCacheFile, serialized, "utf-8");
+      try {
+        fs.unlinkSync(progressTempFile);
+      } catch {
+        // 忽略临时文件清理异常
+      }
+    }
+  } catch (err) {
+    console.warn(
+      "[今天学点啥·后端网关] 写入用户打卡进度缓存失败:",
+      err instanceof Error ? err.message : err
+    );
+  }
+}
+
 const envConfig = loadEnvConfig();
 const zhihuClient = new ZhihuOpenPlatformClient(envConfig);
 const oauthManager = new ZhihuOAuthManager(envConfig);
 const rateLimiter = new RateLimitTokenBucket();
 
-/** 用户打卡进度与五维定制偏好内存隔离存储（按 session user.uid 隔离） */
-const userProgressStore = new Map<
-  string,
-  {
-    checkedNodeIds: Record<string, string[]>;
-    preferences?: Record<string, unknown>;
-    updatedAt: string;
-  }
->();
+/** 用户打卡进度与五维定制偏好持久化隔离存储（按 session user.uid 隔离，落盘至 后端服务/.cache/用户打卡进度.json） */
+const userProgressStore = loadUserProgressStore();
+
+const allowedOrigins = new Set<string>(
+  [
+    envConfig.frontendOrigin,
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    `http://localhost:${envConfig.port}`,
+    `http://127.0.0.1:${envConfig.port}`
+  ]
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean)
+);
 
 const app = express();
 
 app.use(
-  cors({
-    origin: envConfig.frontendOrigin,
-    credentials: true
+  cors((req: Request, callback) => {
+    const requestOrigin = req.header("Origin");
+    if (!requestOrigin) {
+      callback(null, { origin: true, credentials: true });
+      return;
+    }
+    const normalizedOrigin = requestOrigin.trim().replace(/\/+$/, "");
+    let isSameHost = false;
+    try {
+      const originHost = new URL(normalizedOrigin).host;
+      const forwardedHost = req.headers["x-forwarded-host"];
+      const reqHost =
+        (typeof forwardedHost === "string" && forwardedHost.split(",")[0].trim()) ||
+        req.headers.host ||
+        "";
+      if (originHost && reqHost && originHost.toLowerCase() === reqHost.toLowerCase()) {
+        isSameHost = true;
+      }
+    } catch {
+      isSameHost = false;
+    }
+
+    callback(null, {
+      origin: allowedOrigins.has(normalizedOrigin) || isSameHost,
+      credentials: true
+    });
   })
 );
 app.use(express.json({ limit: "1mb" }));
@@ -47,6 +240,42 @@ function getClientIp(req: Request): string {
   return req.socket.remoteAddress || "unknown";
 }
 
+function isFrontendStaticAvailable(): boolean {
+  return Boolean(frontendDistDir && fs.existsSync(path.join(frontendDistDir, "index.html")));
+}
+
+/**
+ * 解析知乎 OAuth 授权回调后的前端跳转地址：
+ * 1. 若显式配置了非默认公网 FRONTEND_ORIGIN，则优先使用配置值；
+ * 2. 若已挂载单端口前端静态产物且当前为生产环境或同域后端端口访问，则安全回跳至根相对路径 /?oauth=...；
+ * 3. 其余本地前后端分离开发场景回跳至 envConfig.frontendOrigin。
+ */
+function resolveOAuthFrontendRedirect(req: Request, queryString: string): string {
+  const configuredOrigin = (envConfig.frontendOrigin || "").trim().replace(/\/+$/, "");
+  const isDefaultLocalDevOrigin =
+    !configuredOrigin ||
+    configuredOrigin === "http://localhost:5173" ||
+    configuredOrigin === "http://127.0.0.1:5173";
+
+  if (!isDefaultLocalDevOrigin) {
+    return `${configuredOrigin}/?${queryString}`;
+  }
+
+  if (isFrontendStaticAvailable()) {
+    const forwardedHost = req.headers["x-forwarded-host"];
+    const reqHost =
+      (typeof forwardedHost === "string" && forwardedHost.split(",")[0].trim()) ||
+      req.headers.host ||
+      "";
+    const isViteDevHost = reqHost.endsWith(":5173");
+    if (process.env.NODE_ENV === "production" || !isViteDevHost) {
+      return `/?${queryString}`;
+    }
+  }
+
+  return `${configuredOrigin || "http://localhost:5173"}/?${queryString}`;
+}
+
 /**
  * 1. 健康自检与脱敏就绪面板接口：GET /api/health
  */
@@ -56,6 +285,7 @@ app.get("/api/health", (_req: Request, res: Response) => {
     ok: true,
     service: "jintian-xuediansha-backend",
     timestamp: new Date().toISOString(),
+    frontendStaticBuilt: isFrontendStaticAvailable(),
     readiness
   });
 });
@@ -140,10 +370,12 @@ app.get("/api/auth/zhihu/callback", async (req: Request, res: Response) => {
       tokenData.expires_in
     );
     oauthManager.attachSessionCookie(res, session);
-    res.redirect(`${envConfig.frontendOrigin}/?oauth=success`);
+    res.redirect(resolveOAuthFrontendRedirect(req, "oauth=success"));
   } catch (err) {
     const message = err instanceof Error ? err.message : "知乎 OAuth 回调处理失败";
-    res.redirect(`${envConfig.frontendOrigin}/?oauth=error&reason=${encodeURIComponent(message)}`);
+    res.redirect(
+      resolveOAuthFrontendRedirect(req, `oauth=error&reason=${encodeURIComponent(message)}`)
+    );
   }
 });
 
@@ -322,11 +554,17 @@ app.post("/api/progress/checkin", (req: Request, res: Response) => {
     updatedAt: new Date().toISOString()
   };
   current.checkedNodeIds[topicId] = Array.from(new Set(checkedIds));
-  if (req.body?.preferences && typeof req.body.preferences === "object") {
+  if (
+    req.body?.preferences &&
+    typeof req.body.preferences === "object" &&
+    !Array.isArray(req.body.preferences)
+  ) {
     current.preferences = req.body.preferences as Record<string, unknown>;
   }
   current.updatedAt = new Date().toISOString();
+  userProgressStore.delete(ownerKey);
   userProgressStore.set(ownerKey, current);
+  persistUserProgressStore(userProgressStore);
 
   res.json({
     ok: true,
@@ -337,9 +575,31 @@ app.post("/api/progress/checkin", (req: Request, res: Response) => {
   });
 });
 
+/**
+ * 7. 未知 /api/* 路由标准 JSON 404 兜底（严禁落入 SPA 回退返回 HTML）
+ */
+app.use("/api", (_req: Request, res: Response) => {
+  res.status(404).json({ ok: false, message: "API 路由不存在" });
+});
+
+/**
+ * 8. 生产级单端口前端静态产物托管 + SPA 路由回退
+ */
+if (frontendDistDir) {
+  app.use(express.static(frontendDistDir, { index: false, maxAge: "1h" }));
+  app.get("*", (req: Request, res: Response) => {
+    if (req.path === "/api" || req.path.startsWith("/api/")) {
+      res.status(404).json({ ok: false, message: "API 路由不存在" });
+      return;
+    }
+    res.sendFile(path.join(frontendDistDir, "index.html"));
+  });
+}
+
 const server = app.listen(envConfig.port, () => {
+  const staticHint = frontendDistDir ? ` | 单端口前端静态托管已就绪 (${frontendDistDir})` : "";
   console.log(
-    `[今天学点啥·后端网关] 已启动: http://localhost:${envConfig.port} (健康检查: /api/health)`
+    `[今天学点啥·后端网关] 已启动: http://localhost:${envConfig.port} (健康检查: /api/health)${staticHint}`
   );
 });
 
