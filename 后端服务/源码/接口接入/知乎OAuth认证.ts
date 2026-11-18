@@ -35,9 +35,23 @@ function resolveBackendRootDir(): string {
   return path.resolve(__dirname, "../..");
 }
 
-const sessionCacheDir = path.join(resolveBackendRootDir(), ".cache");
-const sessionCacheFile = path.join(sessionCacheDir, "用户会话状态.json");
-const sessionTempFile = path.join(sessionCacheDir, "用户会话状态_写入中.json");
+export type DemoJudgeAuthCode =
+  | "JUDGE_ACCOUNT_DISABLED"
+  | "JUDGE_USERNAME_MISMATCH"
+  | "JUDGE_PASSWORD_REQUIRED"
+  | "JUDGE_PASSWORD_INVALID";
+
+export class DemoJudgeAuthError extends Error {
+  public readonly code: DemoJudgeAuthCode;
+  public readonly httpStatus: number;
+
+  constructor(code: DemoJudgeAuthCode, message: string, httpStatus = 401) {
+    super(message);
+    this.name = "DemoJudgeAuthError";
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
 
 /**
  * 在 JSON.parse 之前从原始 JSON 文本中无损提取 int64 `uid` 为字符串，
@@ -119,10 +133,16 @@ export function parseZhihuOAuthUserLossless(rawJsonText: string): ZhihuOAuthUser
  */
 export class ZhihuOAuthManager {
   private readonly cfg: AppEnvConfig;
+  private readonly sessionCacheDir: string;
+  private readonly sessionCacheFile: string;
+  private readonly sessionTempFile: string;
   private readonly sessions = new Map<string, AppUserSession>();
 
   constructor(cfg: AppEnvConfig) {
     this.cfg = cfg;
+    this.sessionCacheDir = cfg.dataCacheDir || path.join(resolveBackendRootDir(), ".cache");
+    this.sessionCacheFile = path.join(this.sessionCacheDir, "用户会话状态.json");
+    this.sessionTempFile = path.join(this.sessionCacheDir, "用户会话状态_写入中.json");
     this.loadSessionsFromDisk();
   }
 
@@ -304,16 +324,36 @@ export class ZhihuOAuthManager {
 
   /**
    * 评委测试账号一键登录：与真实知乎用户和平台 Access Secret 完全隔离，不暴露任何真实用户数据
+   * - 默认态（DEMO_JUDGE_PASSWORD 为空）：一键免密直通创建隔离 demo_judge 会话；
+   * - 口令保护态（DEMO_JUDGE_PASSWORD 非空）：无口令返回 JUDGE_PASSWORD_REQUIRED，口令不匹配返回 JUDGE_PASSWORD_INVALID。
    */
   public createDemoJudgeSession(username: string, password?: string): AppUserSession {
     if (!this.cfg.demoJudgeAccountEnabled) {
-      throw new Error("当前环境已关闭评委测试账号登录入口");
+      throw new DemoJudgeAuthError(
+        "JUDGE_ACCOUNT_DISABLED",
+        "当前环境已关闭评委测试账号登录入口",
+        401
+      );
     }
     if (username.trim() !== this.cfg.demoJudgeUsername) {
-      throw new Error("测试账号用户名不匹配");
+      throw new DemoJudgeAuthError("JUDGE_USERNAME_MISMATCH", "测试账号用户名不匹配", 401);
     }
-    if (this.cfg.demoJudgePassword && (password || "") !== this.cfg.demoJudgePassword) {
-      throw new Error("测试账号密码不正确");
+    if (this.cfg.demoJudgePassword) {
+      const normalizedPassword = typeof password === "string" ? password : "";
+      if (!normalizedPassword) {
+        throw new DemoJudgeAuthError(
+          "JUDGE_PASSWORD_REQUIRED",
+          "当前环境已启用评委专席口令保护，请输入提报表单中的核验口令",
+          401
+        );
+      }
+      if (normalizedPassword !== this.cfg.demoJudgePassword) {
+        throw new DemoJudgeAuthError(
+          "JUDGE_PASSWORD_INVALID",
+          "口令核验未通过，请核对提报表单说明",
+          401
+        );
+      }
     }
 
     this.pruneExpiredSessions();
@@ -417,15 +457,15 @@ export class ZhihuOAuthManager {
   }
 
   /**
-   * 启动时从 后端服务/.cache/用户会话状态.json 恢复未过期的脱敏会话
+   * 启动时从持久化目录（默认 后端服务/.cache/用户会话状态.json，或 DATA_CACHE_DIR）恢复未过期的脱敏会话
    */
   private loadSessionsFromDisk(): void {
     try {
-      fs.mkdirSync(sessionCacheDir, { recursive: true });
-      if (!fs.existsSync(sessionCacheFile)) {
+      fs.mkdirSync(this.sessionCacheDir, { recursive: true });
+      if (!fs.existsSync(this.sessionCacheFile)) {
         return;
       }
-      const raw = fs.readFileSync(sessionCacheFile, "utf-8").trim();
+      const raw = fs.readFileSync(this.sessionCacheFile, "utf-8").trim();
       if (!raw) {
         return;
       }
@@ -525,15 +565,15 @@ export class ZhihuOAuthManager {
         };
       }
 
-      fs.mkdirSync(sessionCacheDir, { recursive: true });
+      fs.mkdirSync(this.sessionCacheDir, { recursive: true });
       const serialized = JSON.stringify(sanitizedPayload, null, 2);
-      fs.writeFileSync(sessionTempFile, serialized, "utf-8");
+      fs.writeFileSync(this.sessionTempFile, serialized, "utf-8");
       try {
-        fs.renameSync(sessionTempFile, sessionCacheFile);
+        fs.renameSync(this.sessionTempFile, this.sessionCacheFile);
       } catch {
-        fs.writeFileSync(sessionCacheFile, serialized, "utf-8");
+        fs.writeFileSync(this.sessionCacheFile, serialized, "utf-8");
         try {
-          fs.unlinkSync(sessionTempFile);
+          fs.unlinkSync(this.sessionTempFile);
         } catch {
           // 忽略临时文件清理异常
         }

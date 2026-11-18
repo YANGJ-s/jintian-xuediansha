@@ -6,7 +6,7 @@ import cors from "cors";
 import express from "express";
 import type { Request, Response } from "express";
 import { buildSanitizedReadiness, loadEnvConfig } from "./环境配置.js";
-import { ZhihuOAuthManager } from "./接口接入/知乎OAuth认证.js";
+import { DemoJudgeAuthError, ZhihuOAuthManager } from "./接口接入/知乎OAuth认证.js";
 import { ZhihuOpenPlatformClient, ZhihuPlatformError } from "./接口接入/知乎开放平台客户端.js";
 import { RateLimitTokenBucket } from "./接口接入/限流令牌桶.js";
 import {
@@ -63,9 +63,10 @@ interface UserProgressRecord {
 }
 
 const MAX_PROGRESS_SESSIONS = 500;
+const envConfig = loadEnvConfig();
 const backendRootDir = resolveBackendRootDir();
 const frontendDistDir = resolveFrontendDistDir(backendRootDir);
-const progressCacheDir = path.join(backendRootDir, ".cache");
+const progressCacheDir = envConfig.dataCacheDir || path.join(backendRootDir, ".cache");
 const progressCacheFile = path.join(progressCacheDir, "用户打卡进度.json");
 const progressTempFile = path.join(progressCacheDir, "用户打卡进度_写入中.json");
 
@@ -178,12 +179,11 @@ function persistUserProgressStore(store: Map<string, UserProgressRecord>): void 
   }
 }
 
-const envConfig = loadEnvConfig();
 const zhihuClient = new ZhihuOpenPlatformClient(envConfig);
 const oauthManager = new ZhihuOAuthManager(envConfig);
 const rateLimiter = new RateLimitTokenBucket();
 
-/** 用户打卡进度与五维定制偏好持久化隔离存储（按 session user.uid 隔离，落盘至 后端服务/.cache/用户打卡进度.json） */
+/** 用户打卡进度与五维定制偏好持久化隔离存储（按 session user.uid 隔离，落盘至持久化目录 用户打卡进度.json） */
 const userProgressStore = loadUserProgressStore();
 
 const allowedOrigins = new Set<string>(
@@ -399,8 +399,17 @@ app.post("/api/auth/zhihu/demo-login", (req: Request, res: Response) => {
       ...oauthManager.toPublicUserPayload(session)
     });
   } catch (err) {
+    if (err instanceof DemoJudgeAuthError) {
+      res.status(err.httpStatus).json({
+        ok: false,
+        code: err.code,
+        message: err.message
+      });
+      return;
+    }
     res.status(401).json({
       ok: false,
+      code: "DEMO_LOGIN_FAILED",
       message: err instanceof Error ? err.message : "测试账号登录失败"
     });
   }
@@ -484,7 +493,8 @@ app.post("/api/workspace/resolve", async (req: Request, res: Response) => {
       {
         topicId: rawTopicId,
         query: rawQuery,
-        preferLiveSearch
+        preferLiveSearch,
+        dataCacheDir: envConfig.dataCacheDir
       },
       zhihuClient
     );

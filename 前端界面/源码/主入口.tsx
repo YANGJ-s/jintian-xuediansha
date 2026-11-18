@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import ReactDOM from "react-dom/client";
 import "./样式与资源/复古亚麻报面变量.css";
 import type {
@@ -28,6 +29,7 @@ import {
 import {
   buildRoll3DConfigs,
   buildSafeZhihuSearchUrlClient,
+  DemoJudgeLoginError,
   EDITION_ORDER,
   fetchAuthMe,
   fetchCuratedSeeds,
@@ -364,6 +366,10 @@ const LinenBroadsheetApp: React.FC = () => {
     loadLocalStamps()
   );
   const [authState, setAuthState] = useState<AuthMeResponse | null>(null);
+  const [judgePassModalOpen, setJudgePassModalOpen] = useState<boolean>(false);
+  const [judgePassInput, setJudgePassInput] = useState<string>("");
+  const [judgePassError, setJudgePassError] = useState<string>("");
+  const [judgePassSubmitting, setJudgePassSubmitting] = useState<boolean>(false);
 
   const [rollPickerActive, setRollPickerActive] = useState<boolean>(false);
   const [introPlaying, setIntroPlaying] = useState<boolean>(!initCfg.skipIntro);
@@ -377,6 +383,7 @@ const LinenBroadsheetApp: React.FC = () => {
   const rigRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const intro3DRef = useRef<Intro3DUnrollHandle | null>(null);
+  const judgePassInputRef = useRef<HTMLInputElement>(null);
   const toastTimerRef = useRef<number>(0);
 
   const showToast = useCallback((msg: string) => {
@@ -731,10 +738,16 @@ const LinenBroadsheetApp: React.FC = () => {
     showToast("已清空当前话题的打卡记录");
   }, [curTopicId, fiveDim, showToast]);
 
-  // ==================== 登录与免密体验账号 ====================
-  const handleLoginDemoJudge = useCallback(async () => {
-    try {
-      const auth = await loginDemoJudge();
+  // ==================== 登录与免密体验账号（支持免密直通 + 可选口令核验双模自适应） ====================
+  const closeJudgePassModal = useCallback(() => {
+    setJudgePassModalOpen(false);
+    setJudgePassInput("");
+    setJudgePassError("");
+    setJudgePassSubmitting(false);
+  }, []);
+
+  const syncAuthenticatedJudgeState = useCallback(
+    async (auth: AuthMeResponse) => {
       setAuthState(auth);
       const serverProg = await fetchServerProgress();
       if (serverProg?.checkedNodeIdsByTopic) {
@@ -752,11 +765,71 @@ const LinenBroadsheetApp: React.FC = () => {
         checkedNodeIds: checkedByTopic[curTopicId] || [],
         preferences: fiveDim
       });
-      showToast(`已启用免密体验账号：${auth.user?.displayName || "体验号"}`);
+      showToast(`已启用评委体验专席：${auth.user?.displayName || "体验号"}`);
+    },
+    [checkedByTopic, curTopicId, fiveDim, showToast]
+  );
+
+  const handleLoginDemoJudge = useCallback(async () => {
+    try {
+      const auth = await loginDemoJudge();
+      await syncAuthenticatedJudgeState(auth);
     } catch (err) {
+      const errCode =
+        err instanceof DemoJudgeLoginError
+          ? err.code
+          : (err as { code?: string } | null)?.code || "";
+      if (errCode === "JUDGE_PASSWORD_REQUIRED") {
+        setJudgePassInput("");
+        setJudgePassError("");
+        setJudgePassSubmitting(false);
+        setJudgePassModalOpen(true);
+        requestAnimationFrame(() => {
+          judgePassInputRef.current?.focus();
+        });
+        return;
+      }
       showToast(err instanceof Error ? err.message : "体验账号登录失败");
     }
-  }, [checkedByTopic, curTopicId, fiveDim, showToast]);
+  }, [showToast, syncAuthenticatedJudgeState]);
+
+  const handleSubmitJudgePassword = useCallback(
+    async (e: React.FormEvent<HTMLFormElement>) => {
+      e.preventDefault();
+      const trimmed = judgePassInput.trim();
+      if (!trimmed) {
+        setJudgePassError("请输入提报表单说明中的专席口令");
+        judgePassInputRef.current?.focus();
+        return;
+      }
+      setJudgePassSubmitting(true);
+      setJudgePassError("");
+      try {
+        const auth = await loginDemoJudge(trimmed);
+        closeJudgePassModal();
+        await syncAuthenticatedJudgeState(auth);
+      } catch (err) {
+        const errCode =
+          err instanceof DemoJudgeLoginError
+            ? err.code
+            : (err as { code?: string } | null)?.code || "";
+        if (errCode === "JUDGE_PASSWORD_INVALID" || errCode === "JUDGE_PASSWORD_REQUIRED") {
+          setJudgePassError("口令核验未通过，请核对提报表单说明");
+        } else {
+          setJudgePassError(
+            err instanceof Error ? err.message : "口令核验未通过，请核对提报表单说明"
+          );
+        }
+        requestAnimationFrame(() => {
+          judgePassInputRef.current?.focus();
+          judgePassInputRef.current?.select();
+        });
+      } finally {
+        setJudgePassSubmitting(false);
+      }
+    },
+    [closeJudgePassModal, judgePassInput, syncAuthenticatedJudgeState]
+  );
 
   const handleLogout = useCallback(async () => {
     await logoutAuth();
@@ -800,6 +873,14 @@ const LinenBroadsheetApp: React.FC = () => {
   // 键盘快捷键与跨窗口 PROTO_CONTROL 协议
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (judgePassModalOpen) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeJudgePassModal();
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName || "";
       if (tag === "INPUT" || tag === "TEXTAREA") {
@@ -882,10 +963,12 @@ const LinenBroadsheetApp: React.FC = () => {
       window.removeEventListener("message", onMessage);
     };
   }, [
+    closeJudgePassModal,
     coldQuery,
     flipPrevNext,
     goBackLevel,
     handleSelectBrandLogo,
+    judgePassModalOpen,
     jumpEdition,
     loadTopicAndSwitch,
     rollPickerActive,
@@ -1244,6 +1327,99 @@ const LinenBroadsheetApp: React.FC = () => {
       >
         {renderActiveSpread()}
       </WalnutDeskStage>
+
+      {judgePassModalOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="judge-pass-backdrop"
+            id="judgePasswordModal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="judgePassDialogTitle"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                closeJudgePassModal();
+              }
+            }}
+          >
+            <div className="judge-pass-card" onClick={(e) => e.stopPropagation()}>
+              <div className="judge-pass-inner">
+                <header className="judge-pass-head">
+                  <div className="judge-pass-head-left">
+                    <span className="judge-pass-kicker">JUDGE ACCESS</span>
+                    <h2 className="judge-pass-title" id="judgePassDialogTitle">
+                      评委体验专席 · 口令核验
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="judge-pass-close-btn"
+                    onClick={closeJudgePassModal}
+                    aria-label="关闭评委口令核验窗口"
+                  >
+                    取消 [Esc]
+                  </button>
+                </header>
+
+                <p className="judge-pass-desc">
+                  当前部署环境已开启专席口令保护。请输入赛事提报表单所附口令，切入物理隔离的评委沙箱会话（不读取任何真实知乎私人数据）。
+                </p>
+
+                <form className="judge-pass-form" onSubmit={handleSubmitJudgePassword}>
+                  <label className="judge-pass-label" htmlFor="judgePassFieldInput">
+                    <span>核验口令</span>
+                    <span className="judge-pass-account-tag">账号标识：judge_demo</span>
+                  </label>
+                  <input
+                    ref={judgePassInputRef}
+                    id="judgePassFieldInput"
+                    type="password"
+                    className="judge-pass-input"
+                    value={judgePassInput}
+                    autoComplete="off"
+                    placeholder="输入提报表单说明中的专席口令后回车"
+                    onChange={(e) => {
+                      setJudgePassInput(e.target.value);
+                      if (judgePassError) setJudgePassError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        closeJudgePassModal();
+                      }
+                    }}
+                  />
+
+                  {judgePassError ? (
+                    <div className="judge-pass-error" role="alert">
+                      {judgePassError}
+                    </div>
+                  ) : null}
+
+                  <div className="judge-pass-actions">
+                    <button
+                      type="button"
+                      className="judge-pass-btn-cancel"
+                      onClick={closeJudgePassModal}
+                    >
+                      返回浏览
+                    </button>
+                    <button
+                      type="submit"
+                      className="judge-pass-btn-submit"
+                      disabled={judgePassSubmitting}
+                    >
+                      {judgePassSubmitting ? "正在核验…" : "核验并启用专席"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

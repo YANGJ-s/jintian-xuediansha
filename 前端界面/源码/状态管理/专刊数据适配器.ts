@@ -293,15 +293,44 @@ export async function fetchAuthMe(): Promise<AuthMeResponse> {
   return (await resp.json()) as AuthMeResponse;
 }
 
-export async function loginDemoJudge(): Promise<AuthMeResponse> {
+export class DemoJudgeLoginError extends Error {
+  public readonly code: string;
+  public readonly status: number;
+
+  constructor(message: string, code = "DEMO_LOGIN_FAILED", status = 401) {
+    super(message);
+    this.name = "DemoJudgeLoginError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export async function loginDemoJudge(password?: string): Promise<AuthMeResponse> {
+  const payload: { username: string; password?: string } = { username: "judge_demo" };
+  if (typeof password === "string" && password.length > 0) {
+    payload.password = password;
+  }
   const resp = await fetch("/api/auth/zhihu/demo-login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ username: "judge_demo" })
+    body: JSON.stringify(payload)
   });
   if (!resp.ok) {
-    throw new Error(`评委测试专席登录失败 (HTTP ${resp.status})`);
+    let errCode = "DEMO_LOGIN_FAILED";
+    let errMsg = `评委测试专席登录失败 (HTTP ${resp.status})`;
+    try {
+      const errBody = (await resp.json()) as { code?: string; message?: string };
+      if (typeof errBody?.code === "string" && errBody.code) {
+        errCode = errBody.code;
+      }
+      if (typeof errBody?.message === "string" && errBody.message) {
+        errMsg = errBody.message;
+      }
+    } catch {
+      // 非 JSON 响应体时保留 HTTP 状态提示
+    }
+    throw new DemoJudgeLoginError(errMsg, errCode, resp.status);
   }
   return (await resp.json()) as AuthMeResponse;
 }

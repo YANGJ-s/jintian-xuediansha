@@ -49,6 +49,7 @@ export interface ResolveOrchestratorInput {
   query?: string;
   preferLiveSearch?: boolean;
   llmConfigOverride?: Partial<AppEnvConfig>;
+  dataCacheDir?: string;
 }
 
 export interface ResolveOrchestratorResult {
@@ -59,11 +60,12 @@ export interface ResolveOrchestratorResult {
 
 const COLD_DEMO_QUERIES = new Set(["水下考古摄影"]);
 
-function resolveCacheFilePath(): string {
+function resolveCacheFilePath(customCacheDir?: string): string {
+  const configuredDir = (customCacheDir ?? process.env.DATA_CACHE_DIR ?? "").trim();
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  // currentDir: .../后端服务/源码/管线 或 .../后端服务/dist/管线 → 统一落盘在 后端服务/.cache/实时检索缓存.json
+  // 默认落盘在 后端服务/.cache/实时检索缓存.json；若配置了 DATA_CACHE_DIR 则统一使用该持久卷目录
   const backendRoot = path.resolve(currentDir, "../..");
-  const cacheDir = path.join(backendRoot, ".cache");
+  const cacheDir = configuredDir ? path.resolve(configuredDir) : path.join(backendRoot, ".cache");
   if (!fs.existsSync(cacheDir)) {
     fs.mkdirSync(cacheDir, { recursive: true });
   }
@@ -83,8 +85,8 @@ export function normalizeLiveQueryKey(rawQuery: string): string {
   return stripped || base;
 }
 
-function readLiveCacheMap(): LiveCacheFilePayload {
-  const filePath = resolveCacheFilePath();
+function readLiveCacheMap(customCacheDir?: string): LiveCacheFilePayload {
+  const filePath = resolveCacheFilePath(customCacheDir);
   if (!fs.existsSync(filePath)) {
     return { version: 1, updatedAt: new Date().toISOString(), entries: {} };
   }
@@ -100,9 +102,13 @@ function readLiveCacheMap(): LiveCacheFilePayload {
   return { version: 1, updatedAt: new Date().toISOString(), entries: {} };
 }
 
-function writeLiveCacheEntry(rawQuery: string, workspace: TopicWorkspace): void {
-  const filePath = resolveCacheFilePath();
-  const payload = readLiveCacheMap();
+function writeLiveCacheEntry(
+  rawQuery: string,
+  workspace: TopicWorkspace,
+  customCacheDir?: string
+): void {
+  const filePath = resolveCacheFilePath(customCacheDir);
+  const payload = readLiveCacheMap(customCacheDir);
   const normKey = normalizeLiveQueryKey(rawQuery);
   const exactKey = rawQuery.trim().toLowerCase().replace(/\s+/g, "");
 
@@ -117,18 +123,24 @@ function writeLiveCacheEntry(rawQuery: string, workspace: TopicWorkspace): void 
   if (exactKey && exactKey !== normKey) {
     payload.entries[exactKey] = record;
   }
-  // 竹笛/笛子常用同义词共享同一份真实检索缓存，避免重复消耗搜索配额
+  // 竹笛/笛子、学Python/Python 等高频同义检索词共享同一份真实检索缓存，避免重复消耗搜索配额
   if (normKey === "笛子" || normKey === "竹笛") {
     payload.entries["笛子"] = record;
     payload.entries["竹笛"] = record;
+  }
+  const latinSkillAlias = normKey.replace(/^学(?=[a-z0-9+#]{2,})/i, "");
+  if (latinSkillAlias && latinSkillAlias !== normKey) {
+    payload.entries[latinSkillAlias] = record;
+  } else if (/^[a-z0-9+#]{2,}$/i.test(normKey)) {
+    payload.entries[`学${normKey}`] = record;
   }
 
   payload.updatedAt = new Date().toISOString();
   fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), "utf8");
 }
 
-function findCachedWorkspace(rawQuery: string): TopicWorkspace | null {
-  const payload = readLiveCacheMap();
+function findCachedWorkspace(rawQuery: string, customCacheDir?: string): TopicWorkspace | null {
+  const payload = readLiveCacheMap(customCacheDir);
   const exactKey = rawQuery.trim().toLowerCase().replace(/\s+/g, "");
   const normKey = normalizeLiveQueryKey(rawQuery);
 
@@ -1802,8 +1814,8 @@ export async function orchestrateWorkspaceResolve(
     };
   }
 
-  // 优先级 3：检查本地磁盘缓存 `后端服务/.cache/实时检索缓存.json`（0 API 配额消耗！）
-  const cached = findCachedWorkspace(rawQuery);
+  // 优先级 3：检查本地磁盘缓存（默认 `后端服务/.cache/实时检索缓存.json` 或 DATA_CACHE_DIR，0 API 配额消耗！）
+  const cached = findCachedWorkspace(rawQuery, input.dataCacheDir);
   if (cached) {
     return {
       matchedBy: "live_cache",
@@ -1849,7 +1861,7 @@ export async function orchestrateWorkspaceResolve(
           input.llmConfigOverride
         );
         const sanitized = sanitizeTopicWorkspace(refined);
-        writeLiveCacheEntry(rawQuery, sanitized);
+        writeLiveCacheEntry(rawQuery, sanitized, input.dataCacheDir);
         return {
           matchedBy: "live_search",
           workspace: sanitized

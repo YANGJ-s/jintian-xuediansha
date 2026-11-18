@@ -58,10 +58,12 @@ export interface AppEnvConfig {
   demoJudgeAccountEnabled: boolean;
   demoJudgeUsername: string;
   demoJudgePassword: string;
+  dataCacheDir: string;
 }
 
 export function loadEnvConfig(): AppEnvConfig {
   const rawPort = Number.parseInt(process.env.PORT || "3001", 10);
+  const rawDataCacheDir = (process.env.DATA_CACHE_DIR || "").trim();
   return {
     nodeEnv: (process.env.NODE_ENV || "development").trim(),
     port: Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 3001,
@@ -86,7 +88,8 @@ export function loadEnvConfig(): AppEnvConfig {
     demoJudgeAccountEnabled:
       (process.env.DEMO_JUDGE_ACCOUNT_ENABLED || "true").trim().toLowerCase() !== "false",
     demoJudgeUsername: (process.env.DEMO_JUDGE_USERNAME || "judge_demo").trim(),
-    demoJudgePassword: (process.env.DEMO_JUDGE_PASSWORD || "").trim()
+    demoJudgePassword: (process.env.DEMO_JUDGE_PASSWORD || "").trim(),
+    dataCacheDir: rawDataCacheDir ? path.resolve(rawDataCacheDir) : ""
   };
 }
 
@@ -104,6 +107,7 @@ export interface ReadinessSummary {
     customSessionSecretConfigured: boolean;
     demoJudgeAccountEnabled: boolean;
     demoJudgePasswordConfigured: boolean;
+    customDataCacheDirConfigured: boolean;
   };
   cliBridge: {
     binaryDetected: boolean;
@@ -135,7 +139,8 @@ export function buildSanitizedReadiness(cfg: AppEnvConfig): ReadinessSummary {
         cfg.sessionSecret.length > 0 &&
         cfg.sessionSecret !== "dev-local-session-secret-do-not-use-in-prod",
       demoJudgeAccountEnabled: cfg.demoJudgeAccountEnabled,
-      demoJudgePasswordConfigured: cfg.demoJudgePassword.length > 0
+      demoJudgePasswordConfigured: cfg.demoJudgePassword.length > 0,
+      customDataCacheDirConfigured: cfg.dataCacheDir.length > 0
     },
     cliBridge: {
       binaryDetected: cliExists,
