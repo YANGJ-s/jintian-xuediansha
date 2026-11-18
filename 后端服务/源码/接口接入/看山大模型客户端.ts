@@ -1,4 +1,8 @@
-import { loadEnvConfig, type AppEnvConfig } from "../环境配置.js";
+import {
+  loadEnvConfig,
+  resolveEffectiveKanshanApiKey,
+  type AppEnvConfig
+} from "../环境配置.js";
 import type {
   BudgetTag,
   ChartBucket,
@@ -17,7 +21,8 @@ import type {
 import { buildSafeZhihuSearchUrl } from "../管线/确定性防幻觉校验器.js";
 
 export const DEFAULT_KANSHAN_MODEL = "glm-5";
-export const KANSHAN_LLM_TIMEOUT_MS = 14_000;
+export const DEFAULT_ZHIDA_MODEL = "zhida-fast-1p5";
+export const KANSHAN_LLM_TIMEOUT_MS = 22_000;
 
 interface GroundedCitationDigest {
   id: string;
@@ -91,11 +96,11 @@ export function cleanZhihuContentText(raw: string): string {
 }
 
 /**
- * 判空短路保护：未同时配置 Base URL 与 API Key 时返回 false
+ * 判空短路保护：未同时配置 Base URL 与有效凭证（独立 API Key 或知乎直答复用的 Access Secret）时返回 false
  */
 export function isKanshanConfigured(cfg: Partial<AppEnvConfig> = loadEnvConfig()): boolean {
   const baseUrl = (cfg.kanshanLlmBaseUrl || "").trim();
-  const apiKey = (cfg.kanshanLlmApiKey || "").trim();
+  const apiKey = resolveEffectiveKanshanApiKey(cfg);
   return Boolean(baseUrl && apiKey);
 }
 
@@ -774,11 +779,15 @@ export async function refineWorkspaceWithKanshanLlm(
   }
 
   const endpoint = buildChatCompletionsEndpoint(cfg.kanshanLlmBaseUrl);
-  if (!endpoint) {
+  const effectiveApiKey = resolveEffectiveKanshanApiKey(cfg);
+  if (!endpoint || !effectiveApiKey) {
     return baseWorkspace;
   }
 
-  const model = (cfg.kanshanLlmModel || "").trim() || DEFAULT_KANSHAN_MODEL;
+  const isZhihuZhidaEndpoint = /developer\.zhihu\.com/i.test(endpoint);
+  const model =
+    (cfg.kanshanLlmModel || "").trim() ||
+    (isZhihuZhidaEndpoint ? DEFAULT_ZHIDA_MODEL : DEFAULT_KANSHAN_MODEL);
 
   const digests: GroundedCitationDigest[] = citationEntries.map((item: CitationItem) => ({
     id: item.id,
@@ -799,22 +808,35 @@ export async function refineWorkspaceWithKanshanLlm(
   timer.unref?.();
 
   try {
+    const requestHeaders: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Authorization: `Bearer ${effectiveApiKey}`
+    };
+    if (isZhihuZhidaEndpoint) {
+      requestHeaders["X-Request-Timestamp"] = Math.floor(Date.now() / 1000).toString();
+    }
+
+    const requestBody = isZhihuZhidaEndpoint
+      ? {
+          model,
+          stream: false,
+          messages: [{ role: "user", content: `${systemPrompt}\n\n${userPrompt}` }]
+        }
+      : {
+          model,
+          temperature: 0.2,
+          stream: false,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt }
+          ]
+        };
+
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        Authorization: `Bearer ${cfg.kanshanLlmApiKey.trim()}`
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        stream: false,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt }
-        ]
-      }),
+      headers: requestHeaders,
+      body: JSON.stringify(requestBody),
       signal: controller.signal
     });
 

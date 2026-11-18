@@ -115,11 +115,24 @@ export interface ReadinessSummary {
   };
 }
 
+export function resolveEffectiveKanshanApiKey(cfg: Partial<AppEnvConfig>): string {
+  const explicitKey = (cfg.kanshanLlmApiKey || "").trim();
+  if (explicitKey) {
+    return explicitKey;
+  }
+  const baseUrl = (cfg.kanshanLlmBaseUrl || "").trim();
+  if (/developer\.zhihu\.com/i.test(baseUrl)) {
+    return (cfg.zhihuAccessSecret || "").trim();
+  }
+  return "";
+}
+
 /**
  * 生成脱敏环境就绪快照：严禁包含任何密钥原文、前缀或路径隐私敏感段
  */
 export function buildSanitizedReadiness(cfg: AppEnvConfig): ReadinessSummary {
   const cliExists = Boolean(cfg.zhihuCliBin && fs.existsSync(cfg.zhihuCliBin));
+  const effectiveLlmKey = resolveEffectiveKanshanApiKey(cfg);
   return {
     nodeVersion: process.version,
     nodeEnv: cfg.nodeEnv,
@@ -134,7 +147,7 @@ export function buildSanitizedReadiness(cfg: AppEnvConfig): ReadinessSummary {
       zhihuOAuthAppIdConfigured: cfg.zhihuOAuthAppId.length > 0,
       zhihuOAuthRedirectUri: cfg.zhihuOAuthRedirectUri,
       kanshanLlmConfigured:
-        cfg.kanshanLlmBaseUrl.length > 0 && cfg.kanshanLlmApiKey.length > 0,
+        cfg.kanshanLlmBaseUrl.length > 0 && effectiveLlmKey.length > 0,
       customSessionSecretConfigured:
         cfg.sessionSecret.length > 0 &&
         cfg.sessionSecret !== "dev-local-session-secret-do-not-use-in-prod",
