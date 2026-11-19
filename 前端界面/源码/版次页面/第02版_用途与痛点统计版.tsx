@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type {
+  BrandLogoKey,
   BroadsheetRouteState,
   CitationItem,
   OrientMode,
@@ -20,6 +21,7 @@ import {
 } from "../状态管理/本地定制与计量引擎";
 import { buildSafeZhihuSearchUrlClient } from "../状态管理/专刊数据适配器";
 import {
+  activateOnKey,
   BatchSwitchBtn,
   CitationBadges,
   DualPlateSpread,
@@ -37,6 +39,8 @@ export interface Edition02StatsPageProps {
   coldQuery: string;
   isSearching?: boolean;
   hasHistory: boolean;
+  brandLogo?: BrandLogoKey;
+  onOpenLogoPicker?: () => void;
   onJumpHome: () => void;
   onGoBack: () => void;
   onSetPortraitHalf: (half: "left" | "right") => void;
@@ -56,6 +60,8 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
   coldQuery,
   isSearching = false,
   hasHistory,
+  brandLogo,
+  onOpenLogoPicker,
   onJumpHome,
   onGoBack,
   onSetPortraitHalf,
@@ -215,12 +221,12 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
       return res;
     };
 
-    // 1. 左页：各用途桶篇数规划（标准桌面 7–8 篇，矮屏桌面每桶 2 篇，竖屏 1–2 篇）
+    // 1. 左页：各用途桶篇数规划（标准桌面 7–8 篇，矮屏桌面每桶 2 篇，竖屏仅 Top 2 桶挂 1 篇精简代表帖）
     const visibleUse = useBuckets.slice(0, 4);
     const useGroups = visibleUse.map((b, idx) => {
       let want = 2;
       if (orient === "portrait") {
-        want = visibleUse.length <= 2 ? 2 : idx === 0 ? 2 : 1;
+        want = idx < 2 ? 1 : 0;
       } else if (isShortDesktop) {
         want = 2;
       } else {
@@ -243,12 +249,12 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
     const assignedUse = distributeSlice(leftBatch.items, useGroups);
     Object.assign(uMap, assignedUse);
 
-    // 2. 右页：4 个踩坑项 + 底部花费/时长 2 篇真帖（标准桌面 4×2 + 2 = 10 篇，全版合计 18 篇不重样）
+    // 2. 右页：4 个踩坑项 + 底部花费/时长真帖（标准桌面 4×2 + 2 = 10 篇，竖屏 Top 2 桶各 1 篇 + 花费 1 篇）
     const visiblePain = painBuckets.slice(0, 4);
     const painGroups = visiblePain.map((b, idx) => {
       let want = 1;
       if (orient === "portrait") {
-        want = 1;
+        want = idx < 2 ? 1 : 0;
       } else if (isShortDesktop) {
         want = visiblePain.length <= 2 ? 2 : idx < 2 ? 2 : 1; // 矮屏 2+2+1+1 = 6 篇，严守 800px 零溢出
       } else {
@@ -257,7 +263,7 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
       return { key: b.id, ids: b.citationIds || [], want };
     });
 
-    const costWant = orient === "portrait" ? 0 : 2;
+    const costWant = orient === "portrait" ? 1 : 2;
     const rightAllGroups = [
       ...painGroups,
       ...(costWant > 0
@@ -346,7 +352,7 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
             display: "flex",
             flexDirection: "column",
             justifyContent: "flex-start",
-            gap: isShortDesktop ? "5px" : isTallDesktop ? "10px" : "7px"
+            gap: orient === "portrait" ? "10px" : isShortDesktop ? "5px" : isTallDesktop ? "10px" : "7px"
           }}
         >
           {visibleUseBuckets.map((b, idx) => {
@@ -359,11 +365,11 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
                 key={b.id}
                 className="bar-chart-item click-row"
                 style={{
-                  flex: 1,
+                  flex: orient === "portrait" ? undefined : 1,
                   minHeight: 0,
                   justifyContent: "flex-start",
-                  padding: isShortDesktop ? "2px 0 4px" : "3px 0 6px",
-                  gap: isShortDesktop ? "3px" : isTallDesktop ? "6px" : "4px",
+                  padding: orient === "portrait" ? "6px 0 12px" : isShortDesktop ? "2px 0 4px" : "3px 0 6px",
+                  gap: orient === "portrait" ? "7px" : isShortDesktop ? "3px" : isTallDesktop ? "6px" : "4px",
                   borderBottom: isLast ? "none" : "1px dashed var(--rule-soft)"
                 }}
                 tabIndex={0}
@@ -371,9 +377,10 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
                 data-drill-bucket="use"
                 data-bucket-id={b.id}
                 onClick={() => onDrillBucket("use", b.id)}
+                onKeyDown={activateOnKey(() => onDrillBucket("use", b.id))}
               >
                 <div className="bar-chart-top">
-                  <span className="bar-chart-label" style={{ fontSize: "12.4px" }}>
+                  <span className="bar-chart-label" style={{ fontSize: orient === "portrait" ? "13.5px" : "12.4px" }}>
                     <span
                       className="editorial-step-num is-ink"
                       style={{ fontSize: "17px", minWidth: "19px", marginRight: "5px" }}
@@ -387,7 +394,7 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
                       {b.hitCount}/{uc.sampleSize}篇
                     </span>
                     <span className="bar-chart-pct" style={{ color: "var(--steel-blue)" }}>
-                      {b.percent}%
+                      {b.percent}% <span className="drill-cue-arrow" aria-hidden="true">▸</span>
                     </span>
                   </div>
                 </div>
@@ -407,7 +414,7 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
                         : {
                             display: "flex",
                             flexDirection: "column",
-                            gap: "4px",
+                            gap: orient === "portrait" ? "12px" : "4px",
                             paddingTop: "2px"
                           }
                     }
@@ -416,15 +423,17 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
                       const spanFullRow =
                         useTwoColPosts && bPosts.length % 2 === 1 && pIdx === bPosts.length - 1;
                       const lineClamp: 1 | 2 | 3 =
-                        orient === "portrait" || isShortDesktop
-                          ? 1
-                          : isTallDesktop
-                            ? spanFullRow
-                              ? 3
-                              : 2
-                            : spanFullRow || bPosts.length === 2
-                              ? 2
-                              : 1;
+                        orient === "portrait"
+                          ? 2
+                          : isShortDesktop
+                            ? 1
+                            : isTallDesktop
+                              ? spanFullRow
+                                ? 3
+                                : 2
+                              : spanFullRow || bPosts.length === 2
+                                ? 2
+                                : 1;
 
                       return (
                         <div
@@ -435,9 +444,11 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
                             citation={cite}
                             tone="default"
                             linkLabel="原帖"
-                            compact
-                            hideTitle={!spanFullRow}
+                            compact={orient !== "portrait"}
+                            hideTitle={orient === "portrait" || !spanFullRow}
                             maxLines={lineClamp}
+                            staggerIdx={idx + pIdx}
+                            batchSeq={leftBatchIdx}
                           />
                         </div>
                       );
@@ -538,7 +549,7 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
                     display: "flex",
                     flexDirection: "column",
                     justifyContent: "flex-start",
-                    gap: "6px"
+                    gap: orient === "portrait" ? "10px" : "6px"
                   }
             }
           >
@@ -555,8 +566,8 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
                   style={{
                     minHeight: 0,
                     justifyContent: "flex-start",
-                    padding: isShortDesktop ? "2px 0 4px" : "2px 0 6px",
-                    gap: isShortDesktop ? "3px" : isTallDesktop ? "6px" : "4px",
+                    padding: orient === "portrait" ? "6px 0 12px" : isShortDesktop ? "2px 0 4px" : "2px 0 6px",
+                    gap: orient === "portrait" ? "7px" : isShortDesktop ? "3px" : isTallDesktop ? "6px" : "4px",
                     borderBottom:
                       isBottomGridRow || isLastPortrait ? "none" : "1px dashed var(--rule-soft)"
                   }}
@@ -565,9 +576,10 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
                   data-drill-bucket="pain"
                   data-bucket-id={b.id}
                   onClick={() => onDrillBucket("pain", b.id)}
+                  onKeyDown={activateOnKey(() => onDrillBucket("pain", b.id))}
                 >
                   <div className="bar-chart-top">
-                    <span className="bar-chart-label" style={{ fontSize: "12.2px" }}>
+                    <span className="bar-chart-label" style={{ fontSize: orient === "portrait" ? "13.5px" : "12.2px" }}>
                       <span
                         className="editorial-step-num"
                         style={{ fontSize: "17px", minWidth: "18px", marginRight: "5px" }}
@@ -577,7 +589,7 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
                       {conciseClause(b.label, manyPains ? 17 : 26)}
                     </span>
                     <span className="bar-chart-pct" style={{ color: "var(--seal-red)" }}>
-                      {b.percent}%
+                      {b.percent}% <span className="drill-cue-arrow" aria-hidden="true">▸</span>
                     </span>
                   </div>
 
@@ -588,19 +600,21 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
                       style={{
                         display: "flex",
                         flexDirection: "column",
-                        gap: isShortDesktop ? "3px" : isTallDesktop ? "6px" : "4px",
-                        paddingTop: "1px"
+                        gap: orient === "portrait" ? "12px" : isShortDesktop ? "3px" : isTallDesktop ? "6px" : "4px",
+                        paddingTop: "2px"
                       }}
                     >
-                      {pPosts.map((cite) => (
+                      {pPosts.map((cite, pIdx) => (
                         <InlineZhihuPostCard
                           key={cite.id}
                           citation={cite}
                           tone="warm"
                           linkLabel="原帖"
-                          compact
+                          compact={orient !== "portrait"}
                           hideTitle
-                          maxLines={isTallDesktop ? 2 : 1}
+                          maxLines={orient === "portrait" ? 2 : isTallDesktop ? 2 : 1}
+                          staggerIdx={idx + pIdx}
+                          batchSeq={rightBatchIdx}
                         />
                       ))}
                     </div>
@@ -722,13 +736,13 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
           </div>
         )}
 
-        {orient !== "portrait" && costPosts.length > 0 && (
+        {costPosts.length > 0 && (
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-              gap: isShortDesktop ? "10px" : "14px",
-              paddingTop: isShortDesktop ? "4px" : "6px",
+              gridTemplateColumns: orient === "portrait" ? "1fr" : "repeat(2, minmax(0, 1fr))",
+              gap: orient === "portrait" ? "12px" : isShortDesktop ? "10px" : "14px",
+              paddingTop: orient === "portrait" ? "8px" : isShortDesktop ? "4px" : "6px",
               borderTop: "1px dashed var(--rule-soft)"
             }}
             data-ed02-cost-quotes="1"
@@ -736,17 +750,23 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
             {costPosts.map((cite, cIdx) => (
               <div
                 key={cite.id}
-                style={{ cursor: "pointer", minWidth: 0 }}
+                className="click-row drill-post-wrap"
+                role="button"
+                tabIndex={0}
+                style={{ minWidth: 0 }}
                 onClick={() => onOpenCitation(cite.id)}
+                onKeyDown={activateOnKey(() => onOpenCitation(cite.id))}
               >
                 <InlineZhihuPostCard
                   citation={cite}
                   tone={cIdx === 0 ? "default" : "sage"}
                   tagText={cIdx === 0 ? "花费实测" : "周期实录"}
                   linkLabel="原帖"
-                  compact
+                  compact={orient !== "portrait"}
                   hideTitle
-                  maxLines={isTallDesktop ? 2 : 1}
+                  maxLines={orient === "portrait" ? 2 : isTallDesktop ? 2 : 1}
+                  staggerIdx={cIdx}
+                  batchSeq={rightBatchIdx}
                 />
               </div>
             ))}
@@ -765,6 +785,8 @@ export const Edition02StatsPage: React.FC<Edition02StatsPageProps> = ({
       coldQuery={coldQuery}
       isSearching={isSearching}
       hasHistory={hasHistory}
+      brandLogo={brandLogo}
+      onOpenLogoPicker={onOpenLogoPicker}
       halfLeftLabel="① 上半页 · 大家学它主要图啥"
       halfRightLabel="② 下半页 · 新手常栽的坑与花费"
       leftPlate={leftPlate}

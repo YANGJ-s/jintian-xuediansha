@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
   AuthMeResponse,
   BrandLogoKey,
@@ -32,6 +32,7 @@ import {
 import { buildSafeZhihuSearchUrlClient, getTopicArt } from "../状态管理/专刊数据适配器";
 import { getCategoryUiCopy, resolveTopicCategory } from "../状态管理/课题分类文案字典";
 import {
+  activateOnKey,
   BatchSwitchBtn,
   CaseSearchHeaderBlock,
   CopperplateEngravingFigure,
@@ -101,6 +102,8 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
 }) => {
   const [searchInput, setSearchInput] = useState<string>(topicKey === "cold" ? coldQuery : "");
   const [batch05Idx, setBatch05Idx] = useState<number>(0);
+  const [recalcTick, setRecalcTick] = useState<number>(0);
+  const didMountFiveDimRef = useRef<boolean>(false);
   const [viewportH, setViewportH] = useState<number>(() =>
     typeof window !== "undefined" ? window.innerHeight : 900
   );
@@ -114,6 +117,20 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
   }, [workspace.meta.topicId, workspace.meta.query]);
 
   useEffect(() => {
+    if (!didMountFiveDimRef.current) {
+      didMountFiveDimRef.current = true;
+      return;
+    }
+    setRecalcTick((t) => t + 1);
+  }, [
+    fiveDim.level,
+    fiveDim.goal,
+    fiveDim.weeklyHours,
+    fiveDim.sessionSlice,
+    fiveDim.budget
+  ]);
+
+  useEffect(() => {
     if (typeof window === "undefined") return;
     const syncViewport = () => setViewportH(window.innerHeight);
     syncViewport();
@@ -121,9 +138,9 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
     return () => window.removeEventListener("resize", syncViewport);
   }, []);
 
-  const isShortDesktop = viewportH <= 855;
-  const isTallDesktop = viewportH >= 1000;
-  const target05Count = orient === "portrait" ? 3 : isShortDesktop ? 4 : 5;
+  const isShortDesktop = orient !== "portrait" && viewportH <= 855;
+  const isTallDesktop = orient !== "portrait" && viewportH >= 1000;
+  const target05Count = orient === "portrait" ? 2 : isShortDesktop ? 4 : 5;
 
   const category = resolveTopicCategory(workspace);
   const copy = getCategoryUiCopy(category, workspace.meta.query);
@@ -319,11 +336,11 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
     </div>
   );
 
-  // ==================== 手机竖版 00 头版（上下半页零滚动条分叠，开放式去框） ====================
+  // ==================== 手机竖版 00 头版（社论级降噪留白流：精选减量 + 舒适行高） ====================
   if (orient === "portrait") {
     const renderPortraitBarList = (arr: typeof useBuckets, kind: "use" | "pain") => {
       const isPain = kind === "pain";
-      return arr.slice(0, 2).map((b, idx) => (
+      return arr.slice(0, 3).map((b, idx) => (
         <div
           key={b.id}
           className="bar-chart-item click-row"
@@ -332,16 +349,17 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
           data-drill-bucket={kind}
           data-bucket-id={b.id}
           onClick={() => onDrillBucket(kind, b.id)}
+          onKeyDown={activateOnKey(() => onDrillBucket(kind, b.id))}
         >
           <div className="bar-chart-top">
             <span className="bar-chart-label">
-              {isPain ? "常栽坑" : "图啥"} {idx + 1} · {conciseClause(b.label, 14)}
+              {idx + 1}. {conciseClause(b.label, 20)}
             </span>
             <span
               className="bar-chart-pct"
               style={{ color: isPain ? "var(--seal-red)" : "var(--steel-blue)" }}
             >
-              {b.percent}%
+              {b.percent}% <span className="drill-cue-arrow" aria-hidden="true">▸</span>
             </span>
           </div>
           <HatchedProgressBar percent={b.percent} tone={isPain ? "pain" : "blue"} />
@@ -357,19 +375,21 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
             role="button"
             tabIndex={0}
             onClick={() => onDrillEdition("02")}
+            onKeyDown={activateOnKey(() => onDrillEdition("02"))}
           >
             <div className="kpi-label-row">
               <WalletCostIcon />
               <span>花多少</span>
             </div>
             <div className="kpi-big-num">{extractMoneyHeadline(cd.moneyRangeText)}</div>
-            <div className="kpi-desc">{conciseClause(cd.moneyRangeText, 14)}</div>
+            <div className="kpi-desc">入门预算</div>
           </div>
           <div
             className="kpi-card click-row"
             role="button"
             tabIndex={0}
             onClick={() => onDrillEdition("02")}
+            onKeyDown={activateOnKey(() => onDrillEdition("02"))}
           >
             <div className="kpi-label-row">
               <ClockTimeIcon />
@@ -378,28 +398,32 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
             <div className="kpi-big-num">
               {cd.durationHoursMin}–{cd.durationHoursMax}h
             </div>
-            <div className="kpi-desc">{conciseClause(cd.durationNote, 14)}</div>
+            <div className="kpi-desc">上手累计</div>
           </div>
           <div
             className="kpi-card click-row"
             role="button"
             tabIndex={0}
             onClick={() => onDrillEdition("04")}
+            onKeyDown={activateOnKey(() => onDrillEdition("04"))}
           >
             <div className="kpi-label-row">
               <CalendarWeekIcon />
               <span>约几周</span>
             </div>
-            <div className="kpi-big-num is-accent">
+            <div
+              key={recalcTick}
+              className={`kpi-big-num is-accent${recalcTick > 0 ? " metric-recalc-pop" : ""}`}
+            >
               {schedule.estimatedWeeksMin}–{schedule.estimatedWeeksMax}周
             </div>
-            <div className="kpi-desc">每周{fiveDim.weeklyHours}h · 点调</div>
+            <div className="kpi-desc">每周{fiveDim.weeklyHours}h · 点调 ▸</div>
           </div>
         </div>
       ) : (
-        <div className="honest-empty-box" style={{ padding: "5px 4px" }}>
-          <HollowCinnabarSealSvg size={34} />
-          <div style={{ fontSize: "11.5px", lineHeight: 1.34, color: "var(--ink-body)" }}>
+        <div className="honest-empty-box" style={{ padding: "12px 6px" }}>
+          <HollowCinnabarSealSvg size={38} />
+          <div style={{ fontSize: "13.2px", lineHeight: 1.56, color: "var(--ink-body)" }}>
             <strong style={{ color: "var(--seal-red)" }}>样本暂缺 · 不瞎编花费数字</strong>
             <div>
               <a href={safeCostSearchUrl} target="_blank" rel="noopener noreferrer">
@@ -426,7 +450,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
 
         <article
           className="mod-card is-hero"
-          style={{ flex: 1, justifyContent: "flex-start", gap: "6px" }}
+          style={{ justifyContent: "flex-start" }}
         >
           <div className="mod-head">
             <div className="mod-head-left">
@@ -436,28 +460,35 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
             <button
               type="button"
               className="action-btn is-ghost"
-              style={{ fontSize: "11.5px" }}
               onClick={() => onDrillEdition("01")}
             >
-              详看 ▸
+              <span>详看</span>
+              <span className="drill-cue-arrow" aria-hidden="true">▸</span>
             </button>
           </div>
+
+          <CopperplateEngravingFigure
+            art={mainArt}
+            hideCaption
+            className="portrait-hero-engraving"
+          />
+
           <div
             style={{
               fontFamily: "var(--font-serif)",
-              fontSize: "14px",
+              fontSize: "17px",
               fontWeight: 900,
-              lineHeight: 1.26,
+              lineHeight: 1.4,
               color: "var(--ink)"
             }}
           >
-            {conciseClause(und.stageAssessment.stageLabel, 34)}
+            {stripExampleTag(und.stageAssessment.stageLabel)}
           </div>
           <p
             style={{
               margin: 0,
-              fontSize: "11.6px",
-              lineHeight: 1.38,
+              fontSize: "13.5px",
+              lineHeight: 1.62,
               color: "var(--ink-body)",
               display: "-webkit-box",
               WebkitLineClamp: 2,
@@ -467,43 +498,67 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
           >
             {stripExampleTag(und.stageAssessment.oneYearTrendSummary)}
           </p>
-          {miniTimelineNode}
-          <div style={{ display: "flex", flexDirection: "column", gap: "7px", paddingTop: "2px" }}>
-            {[...leadPosts, ...(statHighlightPost ? [statHighlightPost] : [])]
-              .slice(0, 3)
-              .map((c, idx) => (
+          {leadPosts.length > 0 && (
+            <div style={{ paddingTop: "2px" }}>
+              {leadPosts.slice(0, 1).map((c) => (
                 <InlineZhihuPostCard
                   key={c.id}
                   citation={c}
-                  tone={idx === 0 ? "warm" : idx === 1 ? "default" : "sage"}
-                  tagText={idx === 0 ? "高赞" : idx === 1 ? "实录" : "经验"}
+                  tone="warm"
+                  tagText="高赞定调"
                   linkLabel="原帖"
-                  compact
                   hideTitle
                   maxLines={2}
                 />
               ))}
-          </div>
+            </div>
+          )}
         </article>
 
-        <article className="mod-card" style={{ flexShrink: 0, gap: "4px" }}>
+        <article className="mod-card" style={{ flexShrink: 0 }}>
           <div className="mod-head">
             <div className="mod-head-left">
               <SectionOrderStamp num="02" tone="ink" />
-              <h3 className="mod-title">大家图啥 &amp; 常栽的坑</h3>
+              <h3 className="mod-title">大家图啥 &amp; 新手常栽的坑</h3>
             </div>
             <button
               type="button"
               className="action-btn is-ghost"
-              style={{ fontSize: "11.5px" }}
               onClick={() => onDrillEdition("02")}
             >
-              02 比例 ▸
+              <span>02 比例</span>
+              <span className="drill-cue-arrow" aria-hidden="true">▸</span>
             </button>
           </div>
-          <div className="ed00-bars-2col" style={{ display: "grid", gap: "3px", minWidth: 0 }}>
-            <div style={{ minWidth: 0 }}>{renderPortraitBarList(useBuckets, "use")}</div>
-            <div style={{ minWidth: 0 }}>{renderPortraitBarList(painBuckets, "pain")}</div>
+          <div className="ed00-bars-2col" style={{ display: "grid", minWidth: 0 }}>
+            <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "7px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "baseline",
+                  fontSize: "12.5px"
+                }}
+              >
+                <strong style={{ color: "var(--steel-blue)" }}>大家学它主要图啥</strong>
+                <span style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}>点条看原帖</span>
+              </div>
+              {renderPortraitBarList(useBuckets, "use")}
+            </div>
+            <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "7px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "baseline",
+                  fontSize: "12.5px"
+                }}
+              >
+                <strong style={{ color: "var(--seal-red)" }}>新手最常栽的坑</strong>
+                <span style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}>点条防踩坑</span>
+              </div>
+              {renderPortraitBarList(painBuckets, "pain")}
+            </div>
           </div>
         </article>
       </>
@@ -511,7 +566,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
 
     const pRightPlate = (
       <>
-        <article className="mod-card" style={{ flexShrink: 0, gap: "4px" }}>
+        <article className="mod-card" style={{ flexShrink: 0 }}>
           <div className="mod-head">
             <div className="mod-head-left">
               <SectionOrderStamp num="03" tone="ink" />
@@ -520,16 +575,15 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
             <button
               type="button"
               className="action-btn is-ghost"
-              style={{ fontSize: "11.5px" }}
               onClick={() => onDrillEdition("03")}
             >
-              {copy.ed00.s03Btn}
+              <span>{copy.ed00.s03Btn}</span>
             </button>
           </div>
           {pKpiNode}
         </article>
 
-        <article className="mod-card" style={{ flexShrink: 0, gap: "4px" }}>
+        <article className="mod-card" style={{ flexShrink: 0 }}>
           <div className="mod-head">
             <div className="mod-head-left">
               <SectionOrderStamp num="04" tone="red" />
@@ -538,19 +592,15 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
             <button
               type="button"
               className="action-btn is-ghost"
-              style={{ fontSize: "11.5px" }}
               onClick={() => onDrillEdition("04")}
             >
-              定制 ▸
+              <span>去定制</span>
+              <span className="drill-cue-arrow" aria-hidden="true">▸</span>
             </button>
           </div>
           <div className="steps-2x2-grid">
             {pSteps.map((n, idx) => {
-              const refCite =
-                n.citationIds?.[0] && workspace.citations[n.citationIds[0]]
-                  ? workspace.citations[n.citationIds[0]]
-                  : null;
-              const act10 = n.microActionByTime?.["10min"] || "";
+              const done = checkedNodeIds.has(n.id);
               return (
                 <div
                   key={n.id}
@@ -558,27 +608,14 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
                   role="button"
                   tabIndex={0}
                   onClick={() => onOpenCourseNode(n.id)}
+                  onKeyDown={activateOnKey(() => onOpenCourseNode(n.id))}
                 >
                   <div className="step-flow-top">
-                    <span className="step-badge-pill">{idx + 1}.</span>
-                    {refCite && (
-                      <a
-                        className="inline-orig-link"
-                        href={refCite.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <span>@{conciseClause(refCite.authorName, 4)}</span>
-                        <ExtLinkIcon />
-                      </a>
-                    )}
-                  </div>
-                  <div className="step-flow-title">{conciseClause(n.title, 15)}</div>
-                  <div className="step-micro-tip">
-                    <span className="step-micro-tip-txt">
-                      <BoltActionIcon /> {conciseClause(act10, 16)}
-                    </span>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: "8px", minWidth: 0 }}>
+                      <span className={`step-badge-pill${done ? " is-done" : ""}`}>{idx + 1}.</span>
+                      <span className="step-flow-title">{stripExampleTag(n.title)}</span>
+                    </div>
+                    <span className="drill-cue-tag">{done ? "已打卡 ▸" : "详练 ▸"}</span>
                   </div>
                 </div>
               );
@@ -588,19 +625,14 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
 
         <article
           className="mod-card"
-          style={{ flex: 1, justifyContent: "space-between", gap: "5px", minHeight: 0 }}
+          style={{ justifyContent: "space-between", minHeight: 0 }}
         >
           <div className="mod-head">
             <div className="mod-head-left" style={{ minWidth: 0 }}>
               <SectionOrderStamp num="05" tone="ink" />
-              <h3
-                className="mod-title"
-                style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
-              >
-                知乎真话 &amp; 提问草稿
-              </h3>
+              <h3 className="mod-title">知乎真话精选</h3>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
               <BatchSwitchBtn
                 batchIdx={safeBatch05Idx}
                 totalBatches={total05Batches}
@@ -610,16 +642,16 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
               <button
                 type="button"
                 className="action-btn is-ghost"
-                style={{ fontSize: "11.5px" }}
                 onClick={() => onOpenDossier("")}
               >
-                全 {workspace.meta.sampleSize} 篇 ▸
+                <span>全 {workspace.meta.sampleSize} 篇</span>
+                <span className="drill-cue-arrow" aria-hidden="true">▸</span>
               </button>
             </div>
           </div>
           {column05Posts.length > 0 ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
-              {column05Posts.slice(0, 3).map((q) => (
+            <div style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
+              {column05Posts.slice(0, 2).map((q, idx) => (
                 <InlineZhihuPostCard
                   key={q.cite.id}
                   citation={q.cite}
@@ -627,50 +659,61 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
                   tone={q.tone}
                   tagText={q.tagText}
                   linkLabel="原帖"
-                  compact
                   hideTitle
-                  maxLines={1}
+                  maxLines={2}
+                  staggerIdx={idx}
+                  batchSeq={batch05Idx}
                 />
               ))}
             </div>
           ) : (
             <div
               style={{
-                padding: "6px 0 6px 8px",
+                padding: "10px 0 10px 12px",
                 borderLeft: "2px solid var(--rule-mid)",
-                fontSize: "11.5px",
-                lineHeight: 1.38,
+                fontSize: "13.5px",
+                lineHeight: 1.62,
                 color: "var(--ink-muted)"
               }}
             >
-              当前冷门课题暂无已收录原帖，拒绝编造假引文；可复制下方提问草稿直接去知乎发问。
+              当前冷门课题暂无已收录原帖，拒绝编造假引文；可复制下方草稿去知乎发问。
             </div>
           )}
-          <div
-            style={{
-              display: "flex",
-              gap: "6px",
-              paddingTop: "5px",
-              borderTop: "1px dashed var(--ink)"
-            }}
-          >
-            <button
-              type="button"
-              className="action-btn is-primary"
-              style={{ flex: 1, padding: "4px 8px", fontSize: "11.5px" }}
-              onClick={onCopyIcebreaker}
-            >
-              <CopyDocIcon />
-              <span>复制提问草稿</span>
-            </button>
-            <button
-              type="button"
-              className="action-btn"
-              style={{ padding: "4px 8px", fontSize: "11.5px" }}
-              onClick={() => onDrillEdition("05", "A")}
-            >
-              05 {copy.editionShortTabs["05"]} ▸
-            </button>
+
+          <div className="fp-coupon-box" style={{ marginTop: "8px", padding: "14px 12px 10px", gap: "10px" }}>
+            <ScissorsFloatingIcon />
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <strong
+                style={{
+                  fontFamily: "var(--font-serif)",
+                  fontSize: "13.5px",
+                  color: "var(--ink)",
+                  marginLeft: "20px"
+                }}
+              >
+                知乎破冰提问草稿
+              </strong>
+              <p className="fp-coupon-draft">“{icebreakerText}”</p>
+            </div>
+            <div style={{ display: "flex", gap: "8px", paddingTop: "2px" }}>
+              <button
+                type="button"
+                className="action-btn is-primary"
+                style={{ flex: 1, padding: "8px 10px" }}
+                onClick={onCopyIcebreaker}
+              >
+                <CopyDocIcon />
+                <span>一键复制提问草稿</span>
+              </button>
+              <button
+                type="button"
+                className="action-btn"
+                style={{ padding: "8px 10px" }}
+                onClick={() => onDrillEdition("05", "A")}
+              >
+                <span>05 {copy.editionShortTabs["05"]} ▸</span>
+              </button>
+            </div>
           </div>
         </article>
       </>
@@ -724,6 +767,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
         data-drill-bucket={kind}
         data-bucket-id={b.id}
         onClick={() => onDrillBucket(kind, b.id)}
+        onKeyDown={activateOnKey(() => onDrillBucket(kind, b.id))}
       >
         <div className="bar-chart-top">
           <span className="bar-chart-label" style={{ fontSize: "11.8px" }}>
@@ -736,7 +780,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
               color: isPain ? "var(--seal-red)" : "var(--steel-blue)"
             }}
           >
-            {b.percent}%
+            {b.percent}% <span className="drill-cue-arrow" aria-hidden="true">▸</span>
           </span>
         </div>
         <HatchedProgressBar percent={b.percent} tone={isPain ? "pain" : "blue"} />
@@ -867,7 +911,14 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
           {/* 右报耳：无框底横线搜索栏 */}
           <div className="masthead-ear" data-cc-zone="masthead-ear-right">
             <div className="ear-top-row">
-              <span className="ear-stamp-label">想学点啥？搜知乎真话</span>
+              {isSearching ? (
+                <span className="ear-stamp-label search-live-status" role="status" aria-live="polite">
+                  <span className="search-live-pulse" aria-hidden="true" />
+                  <span>正在翻检知乎真帖与精炼脉络…</span>
+                </span>
+              ) : (
+                <span className="ear-stamp-label">想学点啥？搜知乎真话</span>
+              )}
               <span className="tag-pill is-red">· {copy.categoryBadge}</span>
             </div>
             <form
@@ -897,7 +948,10 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
           </div>
         </div>
 
-        <div className="broadsheet-double-rule" aria-hidden="true" />
+        <div
+          className={`broadsheet-double-rule${isSearching ? " is-searching" : ""}`}
+          aria-hidden="true"
+        />
       </header>
 
       {/* 40% : 27% : 33% 经典三栏留白大报头版 */}
@@ -1106,6 +1160,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
                     role="button"
                     tabIndex={0}
                     onClick={() => onDrillEdition("02")}
+                    onKeyDown={activateOnKey(() => onDrillEdition("02"))}
                   >
                     <span className="bare-kpi-label">
                       <WalletCostIcon /> 花费
@@ -1119,6 +1174,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
                     role="button"
                     tabIndex={0}
                     onClick={() => onDrillEdition("02")}
+                    onKeyDown={activateOnKey(() => onDrillEdition("02"))}
                   >
                     <span className="bare-kpi-label">
                       <ClockTimeIcon /> 学时
@@ -1134,15 +1190,19 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
                     role="button"
                     tabIndex={0}
                     onClick={() => onDrillEdition("04")}
+                    onKeyDown={activateOnKey(() => onDrillEdition("04"))}
                   >
                     <span className="bare-kpi-label">
                       <CalendarWeekIcon /> 周期
                     </span>
-                    <span className="bare-kpi-val is-accent">
+                    <span
+                      key={recalcTick}
+                      className={`bare-kpi-val is-accent${recalcTick > 0 ? " metric-recalc-pop" : ""}`}
+                    >
                       {schedule.estimatedWeeksMin}–{schedule.estimatedWeeksMax}周
                     </span>
                     <span className="bare-kpi-sub" style={{ color: "var(--steel-blue)" }}>
-                      每周{fiveDim.weeklyHours}h ▸
+                      每周{fiveDim.weeklyHours}h <span className="drill-cue-arrow" aria-hidden="true">▸</span>
                     </span>
                   </div>
                 </div>
@@ -1237,7 +1297,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
                   overflow: "hidden"
                 }}
               >
-                {column05Posts.map((item) => (
+                {column05Posts.map((item, idx) => (
                   <InlineZhihuPostCard
                     key={item.cite.id}
                     citation={item.cite}
@@ -1248,6 +1308,8 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
                     compact
                     hideTitle={isShortDesktop}
                     maxLines={isTallDesktop ? 3 : 2}
+                    staggerIdx={idx}
+                    batchSeq={batch05Idx}
                   />
                 ))}
               </div>
@@ -1343,6 +1405,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
                     tabIndex={0}
                     data-open-course={n.id}
                     onClick={() => onOpenCourseNode(n.id)}
+                    onKeyDown={activateOnKey(() => onOpenCourseNode(n.id))}
                   >
                     <div
                       style={{

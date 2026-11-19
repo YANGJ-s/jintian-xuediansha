@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type {
+  BrandLogoKey,
   BroadsheetRouteState,
   CitationItem,
   EditionCode,
@@ -22,6 +23,7 @@ import { conciseClause, stripExampleTag } from "../状态管理/本地定制与�
 import { buildSafeZhihuSearchUrlClient } from "../状态管理/专刊数据适配器";
 import { getCategoryUiCopy, resolveTopicCategory } from "../状态管理/课题分类文案字典";
 import {
+  activateOnKey,
   BatchSwitchBtn,
   DualPlateSpread,
   InlineZhihuPostCard,
@@ -60,6 +62,8 @@ export interface Edition05SupplementPageProps {
   coldQuery: string;
   isSearching?: boolean;
   hasHistory: boolean;
+  brandLogo?: BrandLogoKey;
+  onOpenLogoPicker?: () => void;
   fiveDim: FiveDimCustomizationState;
   icebreakerText: string;
   onUpdateFiveDim: (partial: Partial<FiveDimCustomizationState>) => void;
@@ -84,6 +88,8 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
   coldQuery,
   isSearching = false,
   hasHistory,
+  brandLogo,
+  onOpenLogoPicker,
   fiveDim,
   icebreakerText,
   onUpdateFiveDim,
@@ -110,7 +116,9 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
   const copy = getCategoryUiCopy(category, workspace.meta.query);
 
   const isPortrait = orient === "portrait";
-  const { isShortDesktop, isTallDesktop } = useViewportHeightFlags();
+  const rawFlags = useViewportHeightFlags();
+  const isShortDesktop = !isPortrait && rawFlags.isShortDesktop;
+  const isTallDesktop = !isPortrait && rawFlags.isTallDesktop;
 
   const [tabALeftBatchIdx, setTabALeftBatchIdx] = useState<number>(0);
   const [tabARightBatchIdx, setTabARightBatchIdx] = useState<number>(0);
@@ -128,12 +136,12 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
   const citationsMap = workspace.citations || {};
   const totalCitationCount = Object.keys(citationsMap).length;
 
-  // Tab A 左页：4 款工具内嵌知乎答主实测原话（竖版0篇防溢出，矮屏每款1篇，标准/高屏桌面每款2篇），配换批轮换
+  // Tab A 左页：4 款工具内嵌知乎答主实测原话（竖版/矮屏每款1篇，标准/高屏桌面每款2篇），配换批轮换
   const visibleTools = useMemo(() => (ent.domesticTools || []).slice(0, 4), [ent.domesticTools]);
-  const perToolCount = isPortrait ? 0 : isShortDesktop ? 1 : 2;
+  const perToolCount: number = isPortrait ? 1 : isShortDesktop ? 1 : 2;
 
   const tabAToolBatch = useMemo(() => {
-    if (totalCitationCount === 0 || visibleTools.length === 0 || perToolCount === 0) {
+    if (totalCitationCount === 0 || visibleTools.length === 0 || perToolCount <= 0) {
       return {
         byToolIdx: [] as CitationItem[][],
         flatIds: [] as string[],
@@ -234,8 +242,8 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
     tabARightBatchIdx
   ]);
 
-  // Tab B：高赞实操经验原帖（桌面8篇4×2 / 矮屏6篇3×2 / 竖版4篇）+ 5条推荐问题 + 三大直达出口
-  const expTargetCount = isPortrait ? 4 : isShortDesktop ? 6 : 8;
+  // Tab B：高赞实操经验原帖（桌面8篇4×2 / 矮屏6篇3×2 / 竖版精选3篇）+ 5条推荐问题 + 三大直达出口
+  const expTargetCount = isPortrait ? 3 : isShortDesktop ? 6 : 8;
   const { expBatch, recQuestions, directExitCells } = useMemo(() => {
     const exits = ent.directExits;
     const learnPri = exits?.learn?.zhihuPriority || [];
@@ -345,9 +353,16 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
   ]);
 
   const topDualTabs = (
-    <div className="dual-big-tabs desktop-only" role="tablist" aria-label="05章节子视图切换">
+    <div
+      className="dual-big-tabs ed05-sub-tabs desktop-only"
+      role="tablist"
+      aria-label="05章节子视图切换"
+      data-active-idx={tab === "B" ? "1" : "0"}
+    >
       <button
         type="button"
+        role="tab"
+        aria-selected={tab === "A"}
         className={`big-tab-btn${tab === "A" ? " is-active" : ""}`}
         data-sub05-tab="A"
         onClick={() => onSetSubTab05("A")}
@@ -356,6 +371,8 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
       </button>
       <button
         type="button"
+        role="tab"
+        aria-selected={tab === "B"}
         className={`big-tab-btn${tab === "B" ? " is-active" : ""}`}
         data-sub05-tab="B"
         onClick={() => onSetSubTab05("B")}
@@ -380,7 +397,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
           style={{
             flex: 1,
             justifyContent: "space-between",
-            gap: isShortDesktop || isPortrait ? "5px" : "8px"
+            gap: isPortrait ? undefined : isShortDesktop ? "5px" : "8px"
           }}
           data-cc-zone="ed05-tools"
         >
@@ -395,7 +412,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                   ? copy.ed04.budgetLabels[fiveDim.budget]
                   : `预算偏好：${copy.ed04.budgetLabels[fiveDim.budget]}`}
               </span>
-              {!isPortrait && tools.length > 0 && (
+              {tools.length > 0 && (
                 <BatchSwitchBtn
                   batchIdx={tabAToolBatch.safeBatchIdx}
                   totalBatches={tabAToolBatch.totalBatches}
@@ -416,8 +433,8 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                 gridTemplateRows: isPortrait
                   ? undefined
                   : `repeat(${Math.max(1, Math.ceil(visibleTools.length / 2))}, minmax(0, 1fr))`,
-                gap: isPortrait ? "5px" : "0",
-                overflow: "hidden"
+                gap: isPortrait ? "14px" : "0",
+                overflow: isPortrait ? "visible" : "hidden"
               }}
             >
               {visibleTools.map((t, idx) => {
@@ -455,9 +472,10 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                     role="button"
                     data-open-tool={idx}
                     onClick={() => onOpenToolProof(idx)}
+                    onKeyDown={activateOnKey(() => onOpenToolProof(idx))}
                     style={{
                       padding: isPortrait
-                        ? "4px 0"
+                        ? "4px 0 14px"
                         : isShortDesktop
                           ? `${isTopRow ? "2px" : "6px"} ${isRightCol ? "0" : "10px"} ${isTopRow ? "6px" : "2px"} ${isRightCol ? "10px" : "0"}`
                           : `${isTopRow ? "4px" : "8px"} ${isRightCol ? "0" : "12px"} ${isTopRow ? "8px" : "4px"} ${isRightCol ? "12px" : "0"}`,
@@ -472,9 +490,9 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                       display: "flex",
                       flexDirection: "column",
                       justifyContent: "flex-start",
-                      gap: isShortDesktop || isPortrait ? "3px" : "5px",
+                      gap: isPortrait ? "7px" : isShortDesktop ? "3px" : "5px",
                       minHeight: 0,
-                      overflow: "hidden"
+                      overflow: isPortrait ? "visible" : "hidden"
                     }}
                   >
                     <div>
@@ -484,7 +502,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                           justifyContent: "space-between",
                           alignItems: "baseline",
                           gap: "6px",
-                          marginBottom: "2px"
+                          marginBottom: "3px"
                         }}
                       >
                         <div style={{ display: "flex", alignItems: "baseline", gap: "5px", minWidth: 0 }}>
@@ -496,10 +514,10 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                           </span>
                           <strong
                             style={{
-                              fontSize: isShortDesktop ? "12.2px" : "12.6px",
-                              lineHeight: 1.25,
+                              fontSize: isPortrait ? "14.5px" : isShortDesktop ? "12.2px" : "12.6px",
+                              lineHeight: 1.3,
                               color: "var(--ink)",
-                              whiteSpace: "nowrap",
+                              whiteSpace: isPortrait ? "normal" : "nowrap",
                               overflow: "hidden",
                               textOverflow: "ellipsis"
                             }}
@@ -514,26 +532,26 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
 
                       <div
                         style={{
-                          fontSize: "11.4px",
+                          fontSize: isPortrait ? "13.2px" : "11.4px",
                           color: "var(--ink-body)",
-                          marginBottom: "2px",
-                          lineHeight: 1.28,
-                          whiteSpace: "nowrap",
+                          marginBottom: "3px",
+                          lineHeight: isPortrait ? 1.54 : 1.28,
+                          whiteSpace: isPortrait ? "normal" : "nowrap",
                           overflow: "hidden",
                           textOverflow: "ellipsis"
                         }}
                       >
                         <strong>怎么用：</strong>
-                        {conciseClause(t.domesticAccess, 22)}
+                        {isPortrait ? stripExampleTag(t.domesticAccess) : conciseClause(t.domesticAccess, 22)}
                       </div>
 
                       <div
                         style={{
-                          fontSize: "11.3px",
+                          fontSize: isPortrait ? "13px" : "11.3px",
                           color: "var(--ink-muted)",
-                          lineHeight: 1.3,
+                          lineHeight: isPortrait ? 1.56 : 1.3,
                           display: "-webkit-box",
-                          WebkitLineClamp: isShortDesktop || isPortrait ? 1 : 2,
+                          WebkitLineClamp: isPortrait ? 2 : isShortDesktop ? 1 : 2,
                           WebkitBoxOrient: "vertical",
                           overflow: "hidden"
                         }}
@@ -542,15 +560,15 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                       </div>
                     </div>
 
-                    {!isPortrait && embeddedCites.length > 0 && (
+                    {embeddedCites.length > 0 && (
                       <div
                         style={{
                           display: "flex",
                           flexDirection: "column",
-                          gap: isShortDesktop ? "3px" : "5px",
-                          paddingTop: "1px",
+                          gap: isPortrait ? "12px" : isShortDesktop ? "3px" : "5px",
+                          paddingTop: "2px",
                           minHeight: 0,
-                          overflow: "hidden"
+                          overflow: isPortrait ? "visible" : "hidden"
                         }}
                       >
                         {embeddedCites.map((cite, cIdx) => (
@@ -559,9 +577,11 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                             citation={cite}
                             tone={cIdx === 0 ? "sage" : "default"}
                             linkLabel="实测帖"
-                            compact
+                            compact={!isPortrait}
                             hideTitle
-                            maxLines={isTallDesktop ? 2 : 1}
+                            maxLines={isPortrait ? 2 : isTallDesktop ? 2 : 1}
+                            staggerIdx={idx + cIdx}
+                            batchSeq={tabALeftBatchIdx}
                           />
                         ))}
                       </div>
@@ -574,7 +594,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                         justifyContent: "space-between",
                         alignItems: "center",
                         gap: "6px",
-                        fontSize: "11.3px"
+                        fontSize: isPortrait ? "12.4px" : "11.3px"
                       }}
                     >
                       <span
@@ -589,7 +609,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                         {fit && <CheckTickIcon />}
                         <span>{fit ? "符合当前预算" : "备选参考"}</span>
                       </span>
-                      {isPortrait && fallbackCite ? (
+                      {isPortrait && fallbackCite && embeddedCites.length === 0 ? (
                         <a
                           className="inline-orig-link"
                           href={fallbackCite.url}
@@ -601,7 +621,9 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                           <ExtLinkIcon />
                         </a>
                       ) : (
-                        <span style={{ color: "var(--steel-blue)", fontWeight: 700 }}>详情 ▸</span>
+                        <span style={{ color: "var(--steel-blue)", fontWeight: 700 }}>
+                          详情 <span className="drill-cue-arrow" aria-hidden="true">▸</span>
+                        </span>
                       )}
                     </div>
                   </div>
@@ -677,12 +699,12 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
             hasRightACites
               ? {
                   flexShrink: 0,
-                  gap: isShortDesktop || isPortrait ? "4px" : "6px"
+                  gap: isPortrait ? undefined : isShortDesktop ? "4px" : "6px"
                 }
               : {
                   flex: 1,
                   justifyContent: "space-between",
-                  gap: "8px"
+                  gap: isPortrait ? undefined : "8px"
                 }
           }
           data-cc-zone="ed05-slang"
@@ -700,7 +722,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
               style={{
                 display: "flex",
                 flexDirection: "column",
-                gap: isShortDesktop || isPortrait ? "3px" : "5px"
+                gap: isPortrait ? "12px" : isShortDesktop ? "3px" : "5px"
               }}
             >
               {slangArr.slice(0, 3).map((s, idx) => {
@@ -713,11 +735,11 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                   <div
                     key={idx}
                     style={{
-                      padding: isShortDesktop || isPortrait ? "2px 0 4px" : "3px 0 5px",
+                      padding: isPortrait ? "4px 0 12px" : isShortDesktop ? "2px 0 4px" : "3px 0 5px",
                       borderBottom: isLast ? "none" : "1px dashed var(--rule-mid)",
                       display: "flex",
                       flexDirection: "column",
-                      gap: "2px",
+                      gap: isPortrait ? "5px" : "2px",
                       overflow: "hidden"
                     }}
                   >
@@ -733,13 +755,13 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                         <strong
                           style={{
                             fontFamily: "var(--font-serif)",
-                            fontSize: isShortDesktop ? "12.8px" : "13.2px",
+                            fontSize: isPortrait ? "14px" : isShortDesktop ? "12.8px" : "13.2px",
                             color: "var(--seal-red)"
                           }}
                         >
                           「{stripExampleTag(s.term)}」
                         </strong>
-                        <span style={{ fontSize: "11.2px", fontWeight: 700, color: "var(--ink-muted)" }}>
+                        <span style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--ink-muted)" }}>
                           大白话意思是
                         </span>
                       </div>
@@ -758,12 +780,12 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
 
                     <div
                       style={{
-                        fontSize: "11.8px",
+                        fontSize: isPortrait ? "13.4px" : "11.8px",
                         fontWeight: 700,
-                        lineHeight: 1.32,
+                        lineHeight: isPortrait ? 1.58 : 1.32,
                         color: "var(--ink)",
                         display: "-webkit-box",
-                        WebkitLineClamp: isShortDesktop || isPortrait ? 1 : 2,
+                        WebkitLineClamp: isShortDesktop ? 1 : 2,
                         WebkitBoxOrient: "vertical",
                         overflow: "hidden"
                       }}
@@ -771,18 +793,20 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                       {stripExampleTag(s.plainMeaning)}
                     </div>
 
-                    <div
-                      style={{
-                        fontFamily: "var(--font-serif)",
-                        fontSize: "11.2px",
-                        color: "var(--ink-muted)",
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis"
-                      }}
-                    >
-                      答主原话：“{stripExampleTag(s.contextQuote)}”
-                    </div>
+                    {!isPortrait && (
+                      <div
+                        style={{
+                          fontFamily: "var(--font-serif)",
+                          fontSize: "11.2px",
+                          color: "var(--ink-muted)",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis"
+                        }}
+                      >
+                        答主原话：“{stripExampleTag(s.contextQuote)}”
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -806,7 +830,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                 }
               : {
                   flexShrink: 0,
-                  gap: "4px"
+                  gap: isPortrait ? undefined : "4px"
                 }
           }
           data-cc-zone="ed05-cases"
@@ -830,8 +854,8 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                 display: "grid",
                 gridTemplateColumns:
                   !isPortrait && benchArr.length > 1 ? "repeat(2, minmax(0, 1fr))" : "1fr",
-                gap: isPortrait ? "3px" : "10px",
-                paddingBottom: hasRightACites ? "5px" : "0",
+                gap: isPortrait ? "10px" : "10px",
+                paddingBottom: hasRightACites ? (isPortrait ? "10px" : "5px") : "0",
                 borderBottom: hasRightACites ? "1px solid var(--rule-soft)" : "none",
                 flexShrink: 0
               }}
@@ -847,10 +871,10 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                       isPortrait && idx === 0 && benchArr.length > 1
                         ? "1px dashed var(--rule-soft)"
                         : "none",
-                    paddingBottom: isPortrait && idx === 0 && benchArr.length > 1 ? "3px" : "0",
+                    paddingBottom: isPortrait && idx === 0 && benchArr.length > 1 ? "8px" : "0",
                     display: "flex",
                     flexDirection: "column",
-                    gap: "1px",
+                    gap: isPortrait ? "4px" : "1px",
                     minWidth: 0
                   }}
                 >
@@ -868,7 +892,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                       rel="noopener noreferrer"
                       style={{
                         fontWeight: 800,
-                        fontSize: "11.8px",
+                        fontSize: isPortrait ? "13.5px" : "11.8px",
                         color: "var(--steel-blue)",
                         whiteSpace: "nowrap",
                         overflow: "hidden",
@@ -889,7 +913,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                   </div>
                   <div
                     style={{
-                      fontSize: "11.2px",
+                      fontSize: isPortrait ? "12.6px" : "11.2px",
                       color: "var(--ink-muted)",
                       whiteSpace: "nowrap",
                       overflow: "hidden",
@@ -918,8 +942,8 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                   : {
                       display: "grid",
                       gridTemplateColumns: isPortrait ? "1fr" : "repeat(2, minmax(0, 1fr))",
-                      gap: isPortrait ? "4px" : "10px",
-                      overflow: "hidden"
+                      gap: isPortrait ? "13px" : "10px",
+                      overflow: isPortrait ? "visible" : "hidden"
                     }
               }
             >
@@ -950,6 +974,8 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                         compact
                         hideTitle
                         maxLines={2}
+                        staggerIdx={idx}
+                        batchSeq={tabARightBatchIdx}
                       />
                     </div>
                   );
@@ -961,9 +987,11 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                     citation={cite}
                     tone={idx % 2 === 0 ? "default" : "sage"}
                     linkLabel="原帖"
-                    compact
+                    compact={!isPortrait}
                     hideTitle
-                    maxLines={1}
+                    maxLines={isPortrait ? 2 : 1}
+                    staggerIdx={idx}
+                    batchSeq={tabARightBatchIdx}
                   />
                 );
               })}
@@ -988,6 +1016,8 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
         coldQuery={coldQuery}
         isSearching={isSearching}
         hasHistory={hasHistory}
+        brandLogo={brandLogo}
+        onOpenLogoPicker={onOpenLogoPicker}
         halfLeftLabel="① 上半页 · 平价装备与工具"
         halfRightLabel="② 下半页 · 常聊词与参考帖"
         leftPlate={leftA}
@@ -1046,13 +1076,10 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
           isPortrait ? (
             <div
               style={{
-                flex: 1,
-                minHeight: 0,
                 display: "flex",
                 flexDirection: "column",
-                justifyContent: "space-between",
-                gap: "5px",
-                overflow: "hidden"
+                justifyContent: "flex-start",
+                gap: "13px"
               }}
             >
               {expPosts.map((cite, idx) => (
@@ -1062,9 +1089,10 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                   tone={idx % 2 === 0 ? "sage" : "default"}
                   tagText={`实操 0${idx + 1}`}
                   linkLabel="原帖"
-                  compact
                   hideTitle
                   maxLines={2}
+                  staggerIdx={idx}
+                  batchSeq={tabBExpBatchIdx}
                 />
               ))}
             </div>
@@ -1110,6 +1138,8 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                       compact
                       hideTitle
                       maxLines={isShortDesktop ? 2 : 3}
+                      staggerIdx={idx}
+                      batchSeq={tabBExpBatchIdx}
                     />
                   </div>
                 );
@@ -1180,7 +1210,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
       {/* 右页上半：5 条官方推荐知乎问题直跳 + 标准桌面屏三大进阶直达出口 */}
       <div
         className="mod-card"
-        style={{ flexShrink: 0, gap: isShortDesktop || isPortrait ? "4px" : "6px" }}
+        style={{ flexShrink: 0, gap: isPortrait ? undefined : isShortDesktop ? "4px" : "6px" }}
         data-cc-zone="ed05-questions"
       >
         <div className="mod-head">
@@ -1191,12 +1221,12 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
           <span className="tag-pill is-blue num-tab">站内直跳</span>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: isPortrait ? "4px" : "2px" }}>
           {recQuestions.map((q, idx) => (
             <div
               key={idx}
               style={{
-                padding: isShortDesktop ? "2px 0" : "3px 0",
+                padding: isPortrait ? "7px 0" : isShortDesktop ? "2px 0" : "3px 0",
                 borderBottom: idx < recQuestions.length - 1 ? "1px dashed var(--rule-soft)" : "none",
                 display: "flex",
                 justifyContent: "space-between",
@@ -1228,7 +1258,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                   rel="noopener noreferrer"
                   style={{
                     fontWeight: 700,
-                    fontSize: "12px",
+                    fontSize: isPortrait ? "13.2px" : "12px",
                     color: "var(--ink)",
                     whiteSpace: "nowrap",
                     overflow: "hidden",
@@ -1253,18 +1283,26 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
           ))}
         </div>
 
-        {!isShortDesktop && !isPortrait && (
+        {!isShortDesktop && (
           <div
             className="bare-kpi-strip"
             style={{
               marginTop: "2px",
-              paddingTop: "6px",
+              paddingTop: isPortrait ? "8px" : "6px",
               paddingBottom: "2px",
-              borderTop: "1px solid var(--rule-soft)"
+              borderTop: "1px solid var(--rule-soft)",
+              ...(isPortrait ? { gridTemplateColumns: "1fr", gap: "8px" } : undefined)
             }}
           >
             {directExitCells.map((ex, idx) => (
-              <div key={idx} className="bare-kpi-cell" style={{ minWidth: 0 }}>
+              <div
+                key={idx}
+                className="bare-kpi-cell"
+                style={{
+                  minWidth: 0,
+                  ...(isPortrait ? { padding: "0", borderLeft: "none" } : undefined)
+                }}
+              >
                 <span className="bare-kpi-label" style={{ color: ex.toneColor }}>
                   {ex.tag}
                 </span>
@@ -1276,7 +1314,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "3px",
-                    fontSize: "11.5px",
+                    fontSize: isPortrait ? "13px" : "11.5px",
                     fontWeight: 800,
                     color: "var(--ink)",
                     maxWidth: "100%",
@@ -1307,7 +1345,7 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
         style={{
           flex: 1,
           justifyContent: "space-between",
-          gap: isShortDesktop || isPortrait ? "4px" : "6px"
+          gap: isPortrait ? undefined : isShortDesktop ? "4px" : "6px"
         }}
         data-cc-zone="ed05-ask"
       >
@@ -1428,12 +1466,12 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
               title="点击可自己改两句"
               style={{
                 fontFamily: "var(--font-serif)",
-                fontSize: "12.2px",
-                lineHeight: 1.46,
+                fontSize: isPortrait ? "13.5px" : "12.2px",
+                lineHeight: isPortrait ? 1.62 : 1.46,
                 color: "var(--ink)",
                 cursor: "text",
                 display: "-webkit-box",
-                WebkitLineClamp: isShortDesktop ? 3 : isPortrait ? 3 : 5,
+                WebkitLineClamp: isShortDesktop ? 3 : isPortrait ? 4 : 5,
                 WebkitBoxOrient: "vertical",
                 overflow: "hidden"
               }}
@@ -1494,6 +1532,8 @@ export const Edition05SupplementPage: React.FC<Edition05SupplementPageProps> = (
       coldQuery={coldQuery}
       isSearching={isSearching}
       hasHistory={hasHistory}
+      brandLogo={brandLogo}
+      onOpenLogoPicker={onOpenLogoPicker}
       halfLeftLabel="① 上半页 · 实操经验原帖"
       halfRightLabel="② 下半页 · 推荐问题与提问"
       leftPlate={leftB}

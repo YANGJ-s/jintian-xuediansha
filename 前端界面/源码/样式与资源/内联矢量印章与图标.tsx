@@ -569,7 +569,11 @@ export const VermilionSealSvg: React.FC<{ className?: string }> = ({
   </svg>
 );
 
-export const RefreshCycleIcon: React.FC<{ size?: number }> = ({ size = 12 }) => (
+export const RefreshCycleIcon: React.FC<{
+  size?: number;
+  className?: string;
+  style?: React.CSSProperties;
+}> = ({ size = 12, className, style }) => (
   <svg
     width={size}
     height={size}
@@ -579,12 +583,34 @@ export const RefreshCycleIcon: React.FC<{ size?: number }> = ({ size = 12 }) => 
     strokeWidth="1.65"
     strokeLinecap="round"
     strokeLinejoin="round"
-    style={{ verticalAlign: "-1.5px", flexShrink: 0 }}
+    className={className}
+    style={{ verticalAlign: "-1.5px", flexShrink: 0, ...style }}
     aria-hidden="true"
   >
     <path d="M13.2 5.2 A5.5 5.5 0 0 0 3.4 5.4" />
     <polyline points="13.5 2.2 13.5 5.5 10.2 5.5" />
     <path d="M2.8 10.8 A5.5 5.5 0 0 0 12.6 10.6" />
     <polyline points="2.5 13.8 2.5 10.5 5.8 10.5" />
+  </svg>
+);
+
+export const StudyDrawerIcon: React.FC<{ size?: number }> = ({ size = 15 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 18 18"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    style={{ flexShrink: 0 }}
+  >
+    <rect x="2.2" y="2.8" width="5.6" height="5.6" rx="1" />
+    <rect x="10.2" y="2.8" width="5.6" height="5.6" rx="1" />
+    <rect x="2.2" y="10.2" width="5.6" height="5.2" rx="1" />
+    <line x1="10.4" y1="11.4" x2="15.8" y2="11.4" />
+    <line x1="10.4" y1="14.4" x2="15.8" y2="14.4" />
   </svg>
 );

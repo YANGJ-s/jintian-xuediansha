@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { REVISION as THREE_REVISION } from "three";
 import type {
+  AnimDirection,
   AuthMeResponse,
   BrandLogoKey,
   CursorCompanionMode,
@@ -14,6 +15,7 @@ import { GlobalSvgDefsAndLinenOverlay } from "../样式与资源/内联矢量印
 import { DogEarCurlButtons, MarginFileTabs } from "./书口牛皮索引签与折角";
 import { BackClipAndDossierBag } from "./回形针回退与原声存根袋";
 import { RealisticDeskPropsLayer } from "./写实桌面双器物层";
+import { MobileThumbDockAndSheet } from "./移动端工具抽屉与导航坞";
 import { CURSOR_MODE_LABELS, CursorFourModesCanvas } from "./鼠标四态动画画布";
 
 export const THREE_ENGINE_VERSION = `r${THREE_REVISION}`;
@@ -25,6 +27,7 @@ export interface WalnutDeskStageProps {
   onChangeCursorMode: (mode: CursorCompanionMode) => void;
   brandLogo: BrandLogoKey;
   logoPickerOpen: boolean;
+  onOpenLogoPicker: () => void;
   onCloseLogoPicker: () => void;
   onSelectBrandLogo: (key: BrandLogoKey) => void;
   rollPickerActive: boolean;
@@ -34,11 +37,13 @@ export interface WalnutDeskStageProps {
   isHovering3DInteractive: boolean;
   onHoverPropChange: (hovering: boolean) => void;
   sampleSize: number;
+  cleanTopicName: string;
   topicCategory: TopicCategory;
   activeEdition: EditionCode;
   activeSubType: SubSpreadType;
   hasHistory: boolean;
-  animDir: "forward" | "back" | null;
+  animDir: AnimDirection;
+  animSeq: number;
   authState: AuthMeResponse | null;
   onLoginDemoJudge: () => void;
   onLogout: () => void;
@@ -63,6 +68,7 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
   onChangeCursorMode,
   brandLogo,
   logoPickerOpen,
+  onOpenLogoPicker,
   onCloseLogoPicker,
   onSelectBrandLogo,
   rollPickerActive,
@@ -72,11 +78,13 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
   isHovering3DInteractive,
   onHoverPropChange,
   sampleSize,
+  cleanTopicName,
   topicCategory,
   activeEdition,
   activeSubType,
   hasHistory,
   animDir,
+  animSeq,
   authState,
   onLoginDemoJudge,
   onLogout,
@@ -96,6 +104,16 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
   const [cursorMenuOpen, setCursorMenuOpen] = useState(false);
   const [authMenuOpen, setAuthMenuOpen] = useState(false);
   const [narrowLabel, setNarrowLabel] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth <= 768 : false
+  );
+
+  const swipeStartRef = useRef<{
+    x: number;
+    y: number;
+    t: number;
+    blocked: boolean;
+  } | null>(null);
 
   const isPortrait = orient === "portrait";
   const pinholeCount = isPortrait ? 11 : 13;
@@ -108,21 +126,27 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     setNarrowLabel(vw <= 640);
+    setIsMobileViewport(vw <= 768);
 
-    const baseW = isPortrait ? 375 : 1389;
-    const baseH = isPortrait ? 775 : 819;
+    // 真机移动视口（vw <= 768px）下的竖版早报：解除 375x775 缩微死框，100vw x 100dvh 满幅原生排布
+    if (isPortrait && vw <= 768) {
+      slot.style.width = "100%";
+      slot.style.height = "100%";
+      rig.style.transform = "none";
+      return;
+    }
 
-    const horizReserve = isPortrait ? 20 : Math.max(216, Math.round(vw * 0.168));
-    const vertReserve = isPortrait
-      ? vw <= 760
-        ? 114
-        : 86
-      : Math.max(98, Math.round(vh * 0.124));
+    // 桌面端「手机竖版预览」或「电脑横版双页大报」
+    const baseW = isPortrait ? 404 : 1389;
+    const baseH = isPortrait ? 812 : 819;
+
+    const horizReserve = isPortrait ? 32 : Math.max(216, Math.round(vw * 0.168));
+    const vertReserve = isPortrait ? 92 : Math.max(98, Math.round(vh * 0.124));
 
     const availW = Math.max(160, vw - horizReserve);
     const availH = Math.max(180, vh - vertReserve);
 
-    const maxAllowedScale = isPortrait ? 1.04 : 1.1;
+    const maxAllowedScale = isPortrait ? 1.03 : 1.1;
     const rawScale = Math.min(availW / baseW, availH / baseH, maxAllowedScale);
     const scale = Math.max(0.22, rawScale);
 
@@ -130,7 +154,7 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
     slot.style.height = `${Math.round(baseH * scale)}px`;
     const shiftX = !isPortrait && vw > 960 ? Math.round(-6 * scale) : 0;
     const shiftY = isPortrait
-      ? Math.round((vw <= 760 ? -16 : -4) * scale)
+      ? Math.round(-12 * scale)
       : Math.round((vh < 800 ? -8 : -2) * scale);
     rig.style.transform = `translate(${shiftX}px, ${shiftY}px) scale(${scale.toFixed(4)})`;
   }, [isPortrait, rigRef, scaleSlotRef]);
@@ -140,6 +164,89 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
     window.addEventListener("resize", updateScaleLayout);
     return () => window.removeEventListener("resize", updateScaleLayout);
   }, [updateScaleLayout]);
+
+  // 守护书桌可见性与内联残余状态：当不在开场动画与选卷态时，确保报纸可见且无残余隐藏状态
+  useEffect(() => {
+    if (introPlaying || rollPickerActive) return;
+    const desk = deskRef.current;
+    if (desk) {
+      desk.classList.remove(
+        "is-booting",
+        "is-intro-playing",
+        "is-intro-handoff",
+        "is-roll-picker",
+        "is-sheet-landing"
+      );
+      desk.classList.add("is-sheet-visible");
+    }
+    if (scaleSlotRef.current) {
+      scaleSlotRef.current.style.opacity = "";
+    }
+    if (tiltStageRef.current) {
+      tiltStageRef.current.style.transform = "";
+    }
+  }, [deskRef, introPlaying, orient, rollPickerActive, scaleSlotRef, tiltStageRef]);
+
+  // 手机/竖版早报区原生左右轻滑翻版（避开输入框、底部导航坞与横向滚动区）
+  const handleTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      if (!isPortrait || e.touches.length !== 1) {
+        swipeStartRef.current = null;
+        return;
+      }
+      const touch = e.touches[0];
+      // 预留系统侧滑返回安全区
+      if (touch.clientX < 18 || touch.clientX > window.innerWidth - 18) {
+        swipeStartRef.current = null;
+        return;
+      }
+      let blocked = false;
+      let node = e.target as HTMLElement | null;
+      while (node && node !== e.currentTarget) {
+        const tag = node.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          node.dataset.noSwipe === "1"
+        ) {
+          blocked = true;
+          break;
+        }
+        if (node.scrollWidth > node.clientWidth + 6) {
+          const ox = window.getComputedStyle(node).overflowX;
+          if (ox === "auto" || ox === "scroll") {
+            blocked = true;
+            break;
+          }
+        }
+        node = node.parentElement;
+      }
+      swipeStartRef.current = {
+        x: touch.clientX,
+        y: touch.clientY,
+        t: Date.now(),
+        blocked
+      };
+    },
+    [isPortrait]
+  );
+
+  const handleTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      const start = swipeStartRef.current;
+      swipeStartRef.current = null;
+      if (!isPortrait || !start || start.blocked || e.changedTouches.length !== 1) return;
+      const end = e.changedTouches[0];
+      const dx = end.clientX - start.x;
+      const dy = end.clientY - start.y;
+      const dt = Date.now() - start.t;
+      if (dt <= 720 && Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.85) {
+        onFlipPrevNext(dx < 0 ? 1 : -1);
+      }
+    },
+    [isPortrait, onFlipPrevNext]
+  );
 
   useEffect(() => {
     const closeMenusOnOutside = (e: MouseEvent) => {
@@ -162,16 +269,19 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
   ));
 
   const isAuthed = Boolean(authState?.authenticated && authState.user);
+  const animParity = animSeq % 2;
+  const animCls = animDir ? ` anim-${animDir}-${animParity}` : "";
 
   return (
     <>
       <GlobalSvgDefsAndLinenOverlay />
 
-      {/* Three.js 3D 胡桃木书桌舞台 */}
+      {/* Three.js 3D 胡桃木书桌舞台（注意：className 必须保持静态常量，严禁放动态表达式覆盖命令式 classList） */}
       <div
         className="walnut-review-desk is-booting"
         id="walnutDesk"
         ref={deskRef}
+        data-orient={orient}
         data-three-revision={THREE_ENGINE_VERSION}
       >
         {desk3DLayer}
@@ -202,13 +312,15 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
                 onGoBack={onGoBack}
               />
 
-              <MarginFileTabs
-                activeEdition={activeEdition}
-                activeSubType={activeSubType}
-                orient={orient}
-                topicCategory={topicCategory}
-                onJumpEdition={onJumpEdition}
-              />
+              {!isPortrait && (
+                <MarginFileTabs
+                  activeEdition={activeEdition}
+                  activeSubType={activeSubType}
+                  orient={orient}
+                  topicCategory={topicCategory}
+                  onJumpEdition={onJumpEdition}
+                />
+              )}
 
               {/* 三层底层叠报纸页 */}
               <div className="stacked-underlay layer-3" aria-hidden="true" />
@@ -221,6 +333,8 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
                 id="newspaperSheet"
                 ref={sheetRef}
                 aria-label="今天学点啥知乎过来人真话汇编"
+                onTouchStart={handleTouchStart}
+                onTouchEnd={handleTouchEnd}
               >
                 <div className="broadsheet-fold-crease" aria-hidden="true" />
                 <div className="serrated-edge edge-top" aria-hidden="true" />
@@ -261,19 +375,44 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
                   {pinholes}
                 </div>
 
-                <DogEarCurlButtons
-                  activeEdition={activeEdition}
-                  topicCategory={topicCategory}
-                  onFlipPrevNext={onFlipPrevNext}
-                />
+                {!isPortrait && (
+                  <DogEarCurlButtons
+                    activeEdition={activeEdition}
+                    topicCategory={topicCategory}
+                    onFlipPrevNext={onFlipPrevNext}
+                  />
+                )}
 
                 {/* 版心动态渲染舞台 */}
                 <div
-                  className={`plate-content-stage${animDir === "forward" ? " anim-forward" : animDir === "back" ? " anim-back" : ""}`}
+                  className={`plate-content-stage${animCls}`}
                   id="plateContentStage"
                 >
                   {children}
                 </div>
+
+                {/* 竖版/手机端底部流光拇指导航坞 + 亚麻胡桃木书房工具抽屉 */}
+                {isPortrait && (
+                  <MobileThumbDockAndSheet
+                    activeEdition={activeEdition}
+                    activeSubType={activeSubType}
+                    topicCategory={topicCategory}
+                    cleanTopicName={cleanTopicName}
+                    sampleSize={sampleSize}
+                    brandLogo={brandLogo}
+                    authState={authState}
+                    isMobileViewport={isMobileViewport}
+                    onJumpEdition={onJumpEdition}
+                    onToggleDossierRoom={onToggleDossierRoom}
+                    onSelectBrandLogo={onSelectBrandLogo}
+                    onOpenLogoPicker={onOpenLogoPicker}
+                    onLoginDemoJudge={onLoginDemoJudge}
+                    onLogout={onLogout}
+                    onToggleRollPicker={onToggleRollPicker}
+                    onReplayIntro={onReplayIntro}
+                    onToggleOrient={onToggleOrient}
+                  />
+                )}
               </article>
             </div>
           </div>
@@ -281,7 +420,12 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
       </div>
 
       {/* 右下角黄铜控制牌 */}
-      <aside className="brass-desk-plate" id="brassDeskPlate" aria-label="页面辅助控制栏">
+      <aside
+        className="brass-desk-plate"
+        id="brassDeskPlate"
+        data-orient={orient}
+        aria-label="页面辅助控制栏"
+      >
         <svg className="brass-screw" aria-hidden="true">
           <use href="#svg-brass-screw" />
         </svg>
@@ -319,6 +463,7 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
             className={`cursor-mode-menu${cursorMenuOpen ? " is-open" : ""}`}
             id="cursorModeMenu"
             role="menu"
+            aria-hidden={!cursorMenuOpen}
             aria-label="选择鼠标样式"
           >
             <div className="cursor-menu-head">
@@ -521,6 +666,7 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
             className={`auth-plate-menu${authMenuOpen ? " is-open" : ""}`}
             id="authPlateMenu"
             role="dialog"
+            aria-hidden={!authMenuOpen}
             aria-label="知乎登录与免密体验账号"
           >
             <div className="cursor-menu-head">

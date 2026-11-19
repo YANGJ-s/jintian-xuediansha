@@ -2061,17 +2061,31 @@ export const Intro3DUnrollStage = forwardRef<Intro3DUnrollHandle, Intro3DUnrollS
           </div>
         </div>
 
-        {/* 3D 开场动画期间透明点击加速层 */}
+        {/* 3D 开场动画期间透明点击加速层 + 底部铜金呼吸跳过引导 */}
         <div
-          className={`intro-click-layer${introPlaying ? "" : " is-hidden"}`}
+          className={`intro-click-layer${introPlaying ? " is-active" : " is-hidden"}`}
           id="intro3dStage"
+          role="button"
+          tabIndex={introPlaying ? 0 : -1}
+          aria-hidden={!introPlaying}
           aria-label="点击任意位置跳过动画直接阅读"
           onClick={() => {
             if (engineRef.current.introPlaying) {
               finishIntroSeamless(true);
             }
           }}
-        />
+          onKeyDown={(e) => {
+            if ((e.key === "Enter" || e.key === " ") && engineRef.current.introPlaying) {
+              e.preventDefault();
+              finishIntroSeamless(true);
+            }
+          }}
+        >
+          <span className="intro-skip-pill" aria-hidden="true">
+            <span className="intro-skip-dot" />
+            <span>轻点任意处 · 立即展卷阅读</span>
+          </span>
+        </div>
       </>
     );
 

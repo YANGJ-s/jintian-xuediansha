@@ -1,4 +1,4 @@
-import React, { useEffect, useId } from "react";
+import React, { useEffect, useId, useState } from "react";
 import ReactDOM from "react-dom";
 import type { BrandLogoKey } from "../数据类型/专刊契约";
 
@@ -628,6 +628,25 @@ export const BrandLogoPickerModal: React.FC<BrandLogoPickerModalProps> = ({
   onSelectLogo,
   onClose
 }) => {
+  const [rendered, setRendered] = useState<boolean>(open);
+  const [closing, setClosing] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (open) {
+      setClosing(false);
+      setRendered(true);
+      return;
+    }
+    if (rendered) {
+      setClosing(true);
+      const timer = window.setTimeout(() => {
+        setRendered(false);
+        setClosing(false);
+      }, 180);
+      return () => window.clearTimeout(timer);
+    }
+  }, [open, rendered]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -641,16 +660,17 @@ export const BrandLogoPickerModal: React.FC<BrandLogoPickerModalProps> = ({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, onClose]);
 
-  if (!open || typeof document === "undefined") return null;
+  if (!rendered || typeof document === "undefined") return null;
 
   const activeSpec = BRAND_LOGO_SPECS[activeLogo];
 
   return ReactDOM.createPortal(
     <div
-      className="logo-picker-backdrop"
+      className={`logo-picker-backdrop${closing ? " is-closing" : " is-open"}`}
       id="brandLogoPickerModal"
       role="dialog"
       aria-modal="true"
+      aria-hidden={closing}
       aria-labelledby="logoPickerBoardHeading"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();

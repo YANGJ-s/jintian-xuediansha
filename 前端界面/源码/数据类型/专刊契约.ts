@@ -27,6 +27,7 @@ export type SubSpreadType =
   | null;
 
 export type OrientMode = "landscape" | "portrait";
+export type AnimDirection = "forward" | "back" | "drill-in" | "drill-out" | null;
 export type CursorCompanionMode = "nib" | "seal" | "loupe" | "typeset" | "off";
 export type BrandLogoKey = "L1" | "L2" | "L3" | "L4" | "L5";
 export type PresetTopicKey = "self-media" | "video-editing" | "guitar" | "cold";

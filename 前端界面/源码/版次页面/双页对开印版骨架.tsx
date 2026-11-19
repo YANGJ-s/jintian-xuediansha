@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type {
   BrandLogoKey,
   BroadsheetRouteState,
@@ -8,7 +8,7 @@ import type {
   PresetTopicKey,
   TopicWorkspace
 } from "../数据类型/专刊契约";
-import { BrandLogoSvg } from "../样式与资源/品牌徽标库";
+import { BrandLogoSvg, DEFAULT_BRAND_LOGO } from "../样式与资源/品牌徽标库";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -132,12 +132,23 @@ export function pickCitationBatch(
   };
 }
 
+export function activateOnKey(fn: () => void) {
+  return (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fn();
+    }
+  };
+}
+
 export const BatchSwitchBtn: React.FC<{
   batchIdx: number;
   totalBatches: number;
   shortLabel?: boolean;
   onSwitch: () => void;
 }> = ({ batchIdx, totalBatches, shortLabel = false, onSwitch }) => {
+  const [spinTurn, setSpinTurn] = useState(0);
   if (totalBatches <= 1) return null;
   return (
     <button
@@ -146,6 +157,7 @@ export const BatchSwitchBtn: React.FC<{
       data-batch-switch="1"
       onClick={(e) => {
         e.stopPropagation();
+        setSpinTurn((t) => t + 1);
         onSwitch();
       }}
       title="无刷新切换浏览下一组真实知乎回答"
@@ -155,7 +167,11 @@ export const BatchSwitchBtn: React.FC<{
           ? `${batchIdx + 1}/${totalBatches} · 换一批`
           : `第 ${batchIdx + 1}/${totalBatches} 组 · 换一批真帖`}
       </span>
-      <RefreshCycleIcon size={11} />
+      <RefreshCycleIcon
+        size={11}
+        className="batch-refresh-icon"
+        style={{ transform: `rotate(${spinTurn * 360}deg)` }}
+      />
     </button>
   );
 };
@@ -197,6 +213,8 @@ export interface InlineZhihuPostCardProps {
   compact?: boolean;
   hideTitle?: boolean;
   maxLines?: 1 | 2 | 3 | 4;
+  staggerIdx?: number;
+  batchSeq?: number;
   style?: React.CSSProperties;
 }
 
@@ -213,6 +231,8 @@ export const InlineZhihuPostCard: React.FC<InlineZhihuPostCardProps> = ({
   compact = false,
   hideTitle = false,
   maxLines = 2,
+  staggerIdx = 0,
+  batchSeq = 0,
   style
 }) => {
   if (!citation) return null;
@@ -221,12 +241,15 @@ export const InlineZhihuPostCard: React.FC<InlineZhihuPostCardProps> = ({
   const rawBody = stripExampleTag(customQuote || citation.excerpt || "");
   const votes = Number(citation.upvotes || 0);
 
-  const toneCls =
+  const baseToneCls =
     tone === "warm"
       ? "inline-zhihu-post-card is-warm"
       : tone === "sage"
         ? "inline-zhihu-post-card is-sage"
         : "inline-zhihu-post-card";
+  const enterCls =
+    batchSeq > 0 ? ` is-batch-entering-${batchSeq % 2}` : "";
+  const toneCls = `${baseToneCls}${enterCls}`;
 
   const stanceCls =
     tone === "warm"
@@ -240,6 +263,9 @@ export const InlineZhihuPostCard: React.FC<InlineZhihuPostCardProps> = ({
       className={toneCls}
       style={{
         ...(compact ? { gap: "1px" } : undefined),
+        ...(batchSeq > 0
+          ? ({ ["--stagger-i" as string]: String(Math.min(staggerIdx, 3)) } as React.CSSProperties)
+          : undefined),
         ...style
       }}
       data-zhihu-post-card={citation.id}
@@ -456,41 +482,48 @@ export const CaseSearchHeaderBlock: React.FC<CaseSearchHeaderBlockProps> = ({
         </button>
       </form>
       <div className="hot-topics-bar">
-        <div className="hot-pills-wrap" style={{ gap: "5px" }}>
-          <span style={{ fontWeight: 800, color: "var(--ink)" }}>常看：</span>
-          <button
-            type="button"
-            className={`topic-chip-btn${topicKey === "self-media" ? " is-current" : ""}`}
-            data-preset-topic="self-media"
-            onClick={() => onSelectPresetTopic("self-media")}
-          >
-            自媒体
-          </button>
-          <button
-            type="button"
-            className={`topic-chip-btn${topicKey === "video-editing" ? " is-current" : ""}`}
-            data-preset-topic="video-editing"
-            onClick={() => onSelectPresetTopic("video-editing")}
-          >
-            视频剪辑
-          </button>
-          <button
-            type="button"
-            className={`topic-chip-btn${topicKey === "guitar" ? " is-current" : ""}`}
-            data-preset-topic="guitar"
-            onClick={() => onSelectPresetTopic("guitar")}
-          >
-            学吉他
-          </button>
-          <button
-            type="button"
-            className={`topic-chip-btn${topicKey === "cold" && coldQuery === "笛子" ? " is-current" : ""}`}
-            data-preset-live="笛子"
-            onClick={() => onSubmitQuery("笛子")}
-          >
-            笛子
-          </button>
-        </div>
+        {isSearching ? (
+          <span className="search-live-status" role="status" aria-live="polite">
+            <span className="search-live-pulse" aria-hidden="true" />
+            <span>正在翻检知乎高赞真帖并提炼上手脉络，稍候片刻…</span>
+          </span>
+        ) : (
+          <div className="hot-pills-wrap" style={{ gap: "5px" }}>
+            <span style={{ fontWeight: 800, color: "var(--ink)" }}>常看：</span>
+            <button
+              type="button"
+              className={`topic-chip-btn${topicKey === "self-media" ? " is-current" : ""}`}
+              data-preset-topic="self-media"
+              onClick={() => onSelectPresetTopic("self-media")}
+            >
+              自媒体
+            </button>
+            <button
+              type="button"
+              className={`topic-chip-btn${topicKey === "video-editing" ? " is-current" : ""}`}
+              data-preset-topic="video-editing"
+              onClick={() => onSelectPresetTopic("video-editing")}
+            >
+              视频剪辑
+            </button>
+            <button
+              type="button"
+              className={`topic-chip-btn${topicKey === "guitar" ? " is-current" : ""}`}
+              data-preset-topic="guitar"
+              onClick={() => onSelectPresetTopic("guitar")}
+            >
+              学吉他
+            </button>
+            <button
+              type="button"
+              className={`topic-chip-btn${topicKey === "cold" && coldQuery === "笛子" ? " is-current" : ""}`}
+              data-preset-live="笛子"
+              onClick={() => onSubmitQuery("笛子")}
+            >
+              笛子
+            </button>
+          </div>
+        )}
         {isDrawer ? (
           <button type="button" className="action-btn is-ghost" onClick={onCloseDrawer}>
             收起
@@ -519,6 +552,7 @@ export interface AnswerListBoxProps {
   perPage?: number;
   pinnedId?: string;
   hidePager?: boolean;
+  orient?: OrientMode;
   onChangePage?: (nextPage: number) => void;
 }
 
@@ -534,26 +568,48 @@ export const AnswerListBox: React.FC<AnswerListBoxProps> = ({
   perPage = 3,
   pinnedId = "",
   hidePager = false,
+  orient,
   onChangePage
 }) => {
-  const [viewportH, setViewportH] = useState<number>(() =>
-    typeof window !== "undefined" ? window.innerHeight : 900
+  const [viewportMetrics, setViewportMetrics] = useState<{ w: number; h: number }>(() =>
+    typeof window !== "undefined"
+      ? { w: window.innerWidth, h: window.innerHeight }
+      : { w: 1440, h: 900 }
   );
+  const [pageTurnSeq, setPageTurnSeq] = useState(0);
+  const prevPageRef = useRef(page);
+
+  useEffect(() => {
+    if (prevPageRef.current !== page) {
+      prevPageRef.current = page;
+      setPageTurnSeq((s) => s + 1);
+    }
+  }, [page]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const handleResize = () => setViewportH(window.innerHeight);
+    const handleResize = () =>
+      setViewportMetrics({ w: window.innerWidth, h: window.innerHeight });
     handleResize();
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const isShortDesktop = viewportH <= 855;
-  const isTallDesktop = viewportH >= 1000;
-  const isDense = perPage >= 4;
-  const isCompact = isDense || isShortDesktop;
-  const isUltraDense = isDense && isShortDesktop;
-  const excerptClamp = isDense ? (isTallDesktop ? 3 : 2) : isShortDesktop ? 2 : 3;
+  const isPortraitFlow = orient === "portrait" || (!orient && viewportMetrics.w <= 860);
+  const isShortDesktop = !isPortraitFlow && viewportMetrics.h <= 855;
+  const isTallDesktop = !isPortraitFlow && viewportMetrics.h >= 1000;
+  const isDense = !isPortraitFlow && perPage >= 4;
+  const isCompact = !isPortraitFlow && (isDense || isShortDesktop);
+  const isUltraDense = !isPortraitFlow && isDense && isShortDesktop;
+  const excerptClamp = isPortraitFlow
+    ? 2
+    : isDense
+      ? isTallDesktop
+        ? 3
+        : 2
+      : isShortDesktop
+        ? 2
+        : 3;
 
   const allIds =
     citationIds && citationIds.length > 0
@@ -564,7 +620,7 @@ export const AnswerListBox: React.FC<AnswerListBoxProps> = ({
   const safePage = Math.max(1, Math.min(totalPages, page));
   const start = (safePage - 1) * perPage;
   const sliceIds = allIds.slice(start, start + perPage);
-  const isFullSlice = sliceIds.length >= perPage && perPage >= 3;
+  const isFullSlice = !isPortraitFlow && sliceIds.length >= perPage && perPage >= 3;
 
   return (
     <div
@@ -573,8 +629,8 @@ export const AnswerListBox: React.FC<AnswerListBoxProps> = ({
         flex: 1,
         minHeight: 0,
         justifyContent: "flex-start",
-        gap: isUltraDense ? "4px" : isCompact ? "6px" : "8px",
-        overflow: "hidden"
+        gap: isPortraitFlow ? "12px" : isUltraDense ? "4px" : isCompact ? "6px" : "8px",
+        overflow: isPortraitFlow ? "visible" : "hidden"
       }}
     >
       <div
@@ -607,8 +663,8 @@ export const AnswerListBox: React.FC<AnswerListBoxProps> = ({
           display: "flex",
           flexDirection: "column",
           justifyContent: isFullSlice ? "space-between" : "flex-start",
-          gap: isUltraDense ? "4px" : isCompact ? "6px" : "10px",
-          overflow: "hidden"
+          gap: isPortraitFlow ? "14px" : isUltraDense ? "4px" : isCompact ? "6px" : "10px",
+          overflow: isPortraitFlow ? "visible" : "hidden"
         }}
       >
         {sliceIds.length === 0 ? (
@@ -628,31 +684,35 @@ export const AnswerListBox: React.FC<AnswerListBoxProps> = ({
             <span>拒绝编造虚假引文；可点击顶部「搜别的话题」切换课题或前往知乎站内检索。</span>
           </div>
         ) : (
-          sliceIds.map((cid) => {
+          sliceIds.map((cid, sIdx) => {
             const c = citationsMap[cid];
             if (!c) return null;
             const isPinned = cid === pinnedId;
             const cleanTitle = stripExampleTag(c.title).replace(/\s*-\s*知乎\s*$/i, "");
             const votes = Number(c.upvotes || 0);
             const comments = Number(c.comments || 0);
+            const enterCls = pageTurnSeq > 0 ? ` is-batch-entering-${pageTurnSeq % 2}` : "";
 
             return (
               <article
                 key={cid}
-                className={`answer-card${isPinned ? " is-pinned" : ""}`}
+                className={`answer-card${isPinned ? " is-pinned" : ""}${enterCls}`}
                 data-cc-zone="answer-card"
                 data-zhihu-post-card={c.id}
-                style={
-                  isCompact
+                style={{
+                  ...(isCompact
                     ? {
                         paddingTop: isUltraDense ? "3px" : "5px",
                         paddingBottom: isUltraDense ? "4px" : "5px",
                         minHeight: 0
                       }
-                    : undefined
-                }
+                    : undefined),
+                  ...(pageTurnSeq > 0
+                    ? ({ ["--stagger-i" as string]: String(Math.min(sIdx, 3)) } as React.CSSProperties)
+                    : undefined)
+                }}
               >
-                <div>
+                <div style={{ minWidth: 0, maxWidth: "100%" }}>
                   <div
                     style={{
                       display: "flex",
@@ -774,7 +834,7 @@ export const AnswerListBox: React.FC<AnswerListBoxProps> = ({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            paddingTop: isUltraDense ? "3px" : "4px",
+            paddingTop: isPortraitFlow ? "10px" : isUltraDense ? "3px" : "4px",
             borderTop: "1px solid var(--rule-soft)",
             marginTop: "auto",
             flexShrink: 0
@@ -836,6 +896,7 @@ export interface DualPlateSpreadProps {
 export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
   workspace,
   route,
+  orient,
   topicKey,
   coldQuery,
   isSearching = false,
@@ -843,8 +904,8 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
   brandLogo,
   onOpenLogoPicker,
   subTitle = "",
-  halfLeftLabel = "① 上半页",
-  halfRightLabel = "② 下半页",
+  halfLeftLabel: _halfLeftLabel = "① 上半页",
+  halfRightLabel: _halfRightLabel = "② 下半页",
   leftPlate,
   rightPlate,
   onJumpHome,
@@ -856,7 +917,11 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
   onSelectPresetTopic,
   onOpenNewsstand
 }) => {
+  void _halfLeftLabel;
+  void _halfRightLabel;
   const [inlineSearchOpen, setInlineSearchOpen] = useState(false);
+  const spreadScrollRef = useRef<HTMLDivElement>(null);
+  const rightPlateRef = useRef<HTMLElement>(null);
 
   const category = resolveTopicCategory(workspace);
   const copy = getCategoryUiCopy(category, workspace.meta.query);
@@ -867,6 +932,36 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
   const canBack = isInner || hasHistory;
   const edTitle = copy.editionFullNames[route.edition] || "00 总览";
   const cleanQuery = stripExampleTag(workspace.meta.query);
+  const activeLogoKey = brandLogo || DEFAULT_BRAND_LOGO;
+
+  // 切换版次、核验子页、05子Tab或课题时自动归零回顶并收起搜索抽屉
+  useEffect(() => {
+    setInlineSearchOpen(false);
+    if (spreadScrollRef.current) {
+      spreadScrollRef.current.scrollTop = 0;
+    }
+  }, [
+    route.edition,
+    route.subType,
+    route.subTab05,
+    workspace.meta.topicId,
+    workspace.meta.query
+  ]);
+
+  const handleSpreadScroll = useCallback(() => {
+    if (orient !== "portrait") return;
+    const scrollBox = spreadScrollRef.current;
+    const rightEl = rightPlateRef.current;
+    if (!scrollBox || !rightEl) return;
+    const nearBottom =
+      scrollBox.scrollTop + scrollBox.clientHeight >= scrollBox.scrollHeight - 20;
+    const triggerLine = scrollBox.scrollTop + scrollBox.clientHeight * 0.38;
+    const nextHalf: "left" | "right" =
+      nearBottom || triggerLine >= rightEl.offsetTop ? "right" : "left";
+    if (nextHalf !== half) {
+      onSetPortraitHalf(nextHalf);
+    }
+  }, [half, onSetPortraitHalf, orient]);
 
   return (
     <>
@@ -925,7 +1020,8 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
             <div className="running-actions-right">
               <button
                 type="button"
-                className="action-btn is-ghost"
+                className={`action-btn is-ghost${inlineSearchOpen ? " is-active" : ""}`}
+                aria-expanded={inlineSearchOpen}
                 onClick={() => setInlineSearchOpen((v) => !v)}
               >
                 <SearchLensIcon />
@@ -937,133 +1033,165 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
               </button>
             </div>
           </div>
-          <div className="broadsheet-double-rule is-compact" aria-hidden="true" />
-          <div className={`inline-search-drawer${inlineSearchOpen ? " is-open" : ""}`}>
-            <CaseSearchHeaderBlock
-              topicKey={topicKey}
-              coldQuery={coldQuery}
-              isSearching={isSearching}
-              isDrawer
-              onSubmitQuery={(q) => {
-                setInlineSearchOpen(false);
-                onSubmitSearchQuery(q);
-              }}
-              onSelectPresetTopic={(k, cq) => {
-                setInlineSearchOpen(false);
-                onSelectPresetTopic(k, cq);
-              }}
-              onOpenNewsstand={() => {
-                setInlineSearchOpen(false);
-                onOpenNewsstand();
-              }}
-              onCloseDrawer={() => setInlineSearchOpen(false)}
-            />
+          <div
+            className={`broadsheet-double-rule is-compact${isSearching ? " is-searching" : ""}`}
+            aria-hidden="true"
+          />
+          <div
+            className={`inline-search-drawer${inlineSearchOpen ? " is-open" : ""}`}
+            aria-hidden={!inlineSearchOpen}
+          >
+            <div className="inline-search-drawer-inner">
+              <div className="inline-search-drawer-pad">
+                <CaseSearchHeaderBlock
+                  topicKey={topicKey}
+                  coldQuery={coldQuery}
+                  isSearching={isSearching}
+                  isDrawer
+                  onSubmitQuery={(q) => {
+                    setInlineSearchOpen(false);
+                    onSubmitSearchQuery(q);
+                  }}
+                  onSelectPresetTopic={(k, cq) => {
+                    setInlineSearchOpen(false);
+                    onSelectPresetTopic(k, cq);
+                  }}
+                  onOpenNewsstand={() => {
+                    setInlineSearchOpen(false);
+                    onOpenNewsstand();
+                  }}
+                  onCloseDrawer={() => setInlineSearchOpen(false)}
+                />
+              </div>
+            </div>
           </div>
         </header>
       )}
 
-      {/* 手机竖版单张早报顶部导航与上下半版切换栏 */}
-      <div className="portrait-top-bar" style={{ position: "relative" }}>
+      {/* 手机/竖版极简粘性早报顶栏（00 头版去重搜索键，移除多余上下半页分段栏） */}
+      <div className="portrait-top-bar" data-no-swipe="1">
         <div className="portrait-masthead-box">
-          <div className="portrait-folio-micro">
-            <span>知乎过来人真话汇编 · 有帖有据</span>
-            <span className="num-tab">
-              {isSearching
-                ? "正在翻检知乎真帖…"
-                : `${workspace.meta.sampleSize} 篇原帖 · ${cleanQuery}`}
-            </span>
-          </div>
           <div className="portrait-brand-strip">
-            <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
-              {brandLogo && (
-                <button
-                  type="button"
-                  className="masthead-brand-emblem-btn"
-                  style={{ transform: "none", padding: 0 }}
-                  title="对比切换品牌 Logo（L1–L5）"
-                  onClick={onOpenLogoPicker}
-                >
-                  <BrandLogoSvg logoKey={brandLogo} size={20} mode="paper" />
-                </button>
-              )}
-              <span
+            <div className="portrait-brand-left">
+              <button
+                type="button"
+                className="masthead-brand-emblem-btn portrait-seal-btn"
+                title="对比切换品牌印鉴（L1–L5）"
+                aria-label="对比切换品牌印鉴"
+                onClick={onOpenLogoPicker}
+              >
+                <BrandLogoSvg logoKey={activeLogoKey} size={22} mode="paper" />
+              </button>
+              <button
+                type="button"
                 className="portrait-brand-title"
-                style={{ cursor: "pointer" }}
+                title="回到 00 总览"
                 onClick={onJumpHome}
               >
                 今天学点啥
-              </span>
-              <span className="tag-pill is-red" style={{ fontSize: "11.5px" }}>
-                · {copy.editionFullNames[route.edition] || "00 总览"}
+              </button>
+              <span className="portrait-ed-pill">
+                {isSub ? conciseClause(subTitle || edTitle, 9) : edTitle}
               </span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
-              {isInner && (
-                <button
-                  type="button"
-                  className="action-btn is-ghost"
-                  style={{ fontSize: "11.5px" }}
-                  onClick={() => setInlineSearchOpen((v) => !v)}
-                >
-                  <SearchLensIcon />
-                  <span>搜话题</span>
-                </button>
-              )}
-              {canBack && (
-                <button
-                  type="button"
-                  className="action-btn"
-                  style={{ padding: "2px 7px", fontSize: "11.5px" }}
-                  onClick={onGoBack}
-                >
-                  ← 返回
-                </button>
+
+            <div className="portrait-brand-actions">
+              {isInner ? (
+                <>
+                  <button
+                    type="button"
+                    className={`portrait-top-action-btn${inlineSearchOpen ? " is-open" : ""}`}
+                    aria-expanded={inlineSearchOpen}
+                    onClick={() => setInlineSearchOpen((v) => !v)}
+                  >
+                    <SearchLensIcon />
+                    <span>搜话题</span>
+                  </button>
+                  {canBack && (
+                    <button
+                      type="button"
+                      className="portrait-top-action-btn is-back"
+                      onClick={onGoBack}
+                    >
+                      <ReturnArrowIcon />
+                      <span>返回</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <span className="num-tab portrait-sample-pill">
+                  {isSearching ? "翻检中…" : `${workspace.meta.sampleSize} 篇真帖`}
+                </span>
               )}
             </div>
           </div>
-          <div className="broadsheet-double-rule is-compact" aria-hidden="true" />
+
+          <div className="portrait-folio-micro">
+            <span className="portrait-folio-topic">
+              当前：<strong>{cleanQuery}</strong>
+            </span>
+            <span className="num-tab portrait-folio-meta">
+              {isSearching ? (
+                <span className="search-live-status">
+                  <span className="search-live-pulse" aria-hidden="true" />
+                  <span>正在翻检知乎真帖…</span>
+                </span>
+              ) : isInner ? (
+                `${workspace.meta.sampleSize} 篇真帖 · 有帖有据`
+              ) : (
+                "知乎过来人真话汇编"
+              )}
+            </span>
+          </div>
+
+          <div
+            className={`broadsheet-double-rule is-compact${isSearching ? " is-searching" : ""}`}
+            aria-hidden="true"
+          />
         </div>
 
-        {inlineSearchOpen && isInner && (
+        {isInner && (
           <div
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              top: "52px",
-              zIndex: 42,
-              border: "1px solid var(--ink)",
-              background: "var(--paper-bright)",
-              padding: "8px",
-              boxShadow: "0 10px 24px rgba(20,18,15,0.28)"
-            }}
+            className={`portrait-search-drawer${inlineSearchOpen ? " is-open" : ""}`}
+            aria-hidden={!inlineSearchOpen}
           >
-            <CaseSearchHeaderBlock
-              topicKey={topicKey}
-              coldQuery={coldQuery}
-              isSearching={isSearching}
-              isDrawer
-              onSubmitQuery={(q) => {
-                setInlineSearchOpen(false);
-                onSubmitSearchQuery(q);
-              }}
-              onSelectPresetTopic={(k, cq) => {
-                setInlineSearchOpen(false);
-                onSelectPresetTopic(k, cq);
-              }}
-              onOpenNewsstand={() => {
-                setInlineSearchOpen(false);
-                onOpenNewsstand();
-              }}
-              onCloseDrawer={() => setInlineSearchOpen(false)}
-            />
+            <div className="inline-search-drawer-inner">
+              <div className="portrait-search-drawer-pad">
+                <CaseSearchHeaderBlock
+                  topicKey={topicKey}
+                  coldQuery={coldQuery}
+                  isSearching={isSearching}
+                  isDrawer
+                  onSubmitQuery={(q) => {
+                    setInlineSearchOpen(false);
+                    onSubmitSearchQuery(q);
+                  }}
+                  onSelectPresetTopic={(k, cq) => {
+                    setInlineSearchOpen(false);
+                    onSelectPresetTopic(k, cq);
+                  }}
+                  onOpenNewsstand={() => {
+                    setInlineSearchOpen(false);
+                    onOpenNewsstand();
+                  }}
+                  onCloseDrawer={() => setInlineSearchOpen(false)}
+                />
+              </div>
+            </div>
           </div>
         )}
 
         {route.edition === "05" && !route.subType && (
-          <div className="portrait-half-switcher">
+          <div
+            className="portrait-half-switcher is-sub05-bar"
+            role="tablist"
+            aria-label="05版子栏目切换"
+            data-active-idx={route.subTab05 === "B" ? "1" : "0"}
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={route.subTab05 === "A"}
               className={`portrait-half-btn${route.subTab05 === "A" ? " is-active" : ""}`}
               data-sub05-tab="A"
               onClick={() => onSetSubTab05("A")}
@@ -1072,6 +1200,8 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={route.subTab05 === "B"}
               className={`portrait-half-btn${route.subTab05 === "B" ? " is-active" : ""}`}
               data-sub05-tab="B"
               onClick={() => onSetSubTab05("B")}
@@ -1080,35 +1210,24 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
             </button>
           </div>
         )}
-
-        <div className="portrait-half-switcher" role="tablist" aria-label="上下半页切换">
-          <button
-            type="button"
-            className={`portrait-half-btn${half === "left" ? " is-active" : ""}`}
-            data-portrait-half="left"
-            onClick={() => onSetPortraitHalf("left")}
-          >
-            {halfLeftLabel}
-          </button>
-          <button
-            type="button"
-            className={`portrait-half-btn${half === "right" ? " is-active" : ""}`}
-            data-portrait-half="right"
-            onClick={() => onSetPortraitHalf("right")}
-          >
-            {halfRightLabel}
-          </button>
-        </div>
       </div>
 
-      <div className="dual-plate-spread">
-        <section className={`page-plate is-left${half !== "left" ? " is-hidden-half" : ""}`}>
+      <div
+        className="dual-plate-spread"
+        ref={spreadScrollRef}
+        onScroll={handleSpreadScroll}
+      >
+        <section className="page-plate is-left">
           {leftPlate}
         </section>
-        <div className="center-fold-corridor" aria-hidden="true" />
-        <section className={`page-plate is-right${half !== "right" ? " is-hidden-half" : ""}`}>
-          {rightPlate}
-        </section>
+        {(orient !== "portrait" || rightPlate !== null) && (
+          <>
+            <div className="center-fold-corridor" aria-hidden="true" />
+            <section className="page-plate is-right" ref={rightPlateRef}>
+              {rightPlate}
+            </section>
+          </>
+        )}
       </div>
     </>
   );

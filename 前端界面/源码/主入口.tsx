@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import ReactDOM from "react-dom/client";
 import "./样式与资源/复古亚麻报面变量.css";
 import type {
+  AnimDirection,
   AuthMeResponse,
   BrandLogoKey,
   BroadsheetRouteState,
@@ -352,7 +353,10 @@ const LinenBroadsheetApp: React.FC = () => {
     portraitHalf: "left"
   });
   const [navStack, setNavStack] = useState<BroadsheetRouteState[]>([]);
-  const [animDir, setAnimDir] = useState<"forward" | "back" | null>(null);
+  const [animState, setAnimState] = useState<{ dir: AnimDirection; seq: number }>({
+    dir: null,
+    seq: 0
+  });
 
   const [fiveDim, setFiveDim] = useState<FiveDimCustomizationState>({
     level: "beginner",
@@ -367,6 +371,8 @@ const LinenBroadsheetApp: React.FC = () => {
   );
   const [authState, setAuthState] = useState<AuthMeResponse | null>(null);
   const [judgePassModalOpen, setJudgePassModalOpen] = useState<boolean>(false);
+  const [judgePassRendered, setJudgePassRendered] = useState<boolean>(false);
+  const [judgePassClosing, setJudgePassClosing] = useState<boolean>(false);
   const [judgePassInput, setJudgePassInput] = useState<string>("");
   const [judgePassError, setJudgePassError] = useState<string>("");
   const [judgePassSubmitting, setJudgePassSubmitting] = useState<boolean>(false);
@@ -412,11 +418,24 @@ const LinenBroadsheetApp: React.FC = () => {
     [showToast]
   );
 
-  const triggerAnim = useCallback((dir: "forward" | "back") => {
-    setAnimDir(null);
-    requestAnimationFrame(() => {
-      setAnimDir(dir);
-    });
+  useEffect(() => {
+    if (judgePassModalOpen) {
+      setJudgePassClosing(false);
+      setJudgePassRendered(true);
+      return;
+    }
+    if (judgePassRendered) {
+      setJudgePassClosing(true);
+      const t = window.setTimeout(() => {
+        setJudgePassRendered(false);
+        setJudgePassClosing(false);
+      }, 170);
+      return () => window.clearTimeout(t);
+    }
+  }, [judgePassModalOpen, judgePassRendered]);
+
+  const triggerAnim = useCallback((dir: AnimDirection) => {
+    setAnimState((prev) => ({ dir, seq: prev.seq + 1 }));
   }, []);
 
   const syncDefaultGoalForWorkspace = useCallback((ws: TopicWorkspace) => {
@@ -628,13 +647,17 @@ const LinenBroadsheetApp: React.FC = () => {
         subTab05: nextPartial.subTab05 ?? prev.subTab05,
         portraitHalf: nextPartial.portraitHalf ?? "left"
       }));
-      triggerAnim("forward");
+      triggerAnim("drill-in");
     },
     [route, triggerAnim]
   );
 
   const jumpEdition = useCallback(
     (edCode: EditionCode, keepHistory = false, subTab05Override?: "A" | "B") => {
+      const wasSub = route.subType !== null;
+      const curIdx = EDITION_ORDER.indexOf(route.edition);
+      const nextIdx = EDITION_ORDER.indexOf(edCode);
+
       if (keepHistory) {
         setNavStack((prev) => [...prev, { ...route, subParams: { ...route.subParams } }]);
       } else {
@@ -647,7 +670,13 @@ const LinenBroadsheetApp: React.FC = () => {
         subTab05: subTab05Override || prev.subTab05 || "A",
         portraitHalf: "left"
       }));
-      triggerAnim("forward");
+      if (wasSub && edCode === route.edition) {
+        triggerAnim("drill-out");
+      } else if (nextIdx < curIdx) {
+        triggerAnim("back");
+      } else {
+        triggerAnim("forward");
+      }
     },
     [route, triggerAnim]
   );
@@ -655,14 +684,15 @@ const LinenBroadsheetApp: React.FC = () => {
   const goBackLevel = useCallback(() => {
     if (navStack.length > 0) {
       const last = navStack[navStack.length - 1];
+      const leavingSub = route.subType !== null && last.subType === null;
       setNavStack((prev) => prev.slice(0, -1));
       setRoute(last);
-      triggerAnim("back");
+      triggerAnim(leavingSub ? "drill-out" : "back");
       return;
     }
     if (route.subType !== null) {
       setRoute((prev) => ({ ...prev, subType: null, subParams: {}, portraitHalf: "left" }));
-      triggerAnim("back");
+      triggerAnim("drill-out");
       return;
     }
     if (route.edition !== "00") {
@@ -1015,6 +1045,8 @@ const LinenBroadsheetApp: React.FC = () => {
           coldQuery={coldQuery}
           isSearching={isSearchingLive}
           hasHistory={navStack.length > 0}
+          brandLogo={brandLogo}
+          onOpenLogoPicker={() => setLogoPickerOpen(true)}
           fiveDim={fiveDim}
           checkedNodeIds={checkedNodeIds}
           onUpdateSubParams={updateSubParams}
@@ -1026,7 +1058,7 @@ const LinenBroadsheetApp: React.FC = () => {
           onJumpHome={() => jumpEdition("00", false)}
           onClearSubPage={() => {
             setRoute((prev) => ({ ...prev, subType: null, subParams: {}, portraitHalf: "left" }));
-            triggerAnim("back");
+            triggerAnim("drill-out");
           }}
           onGoBack={goBackLevel}
           onSetPortraitHalf={(half) => setRoute((prev) => ({ ...prev, portraitHalf: half }))}
@@ -1045,6 +1077,8 @@ const LinenBroadsheetApp: React.FC = () => {
       coldQuery,
       isSearching: isSearchingLive,
       hasHistory: navStack.length > 0,
+      brandLogo,
+      onOpenLogoPicker: () => setLogoPickerOpen(true),
       onJumpHome: () => jumpEdition("00", false),
       onGoBack: goBackLevel,
       onSetPortraitHalf: (half: "left" | "right") =>
@@ -1220,6 +1254,7 @@ const LinenBroadsheetApp: React.FC = () => {
           intro3DRef.current?.finishIntroSeamless(false);
           intro3DRef.current?.exitRollPickerMode(true);
           setManualOrient(true);
+          triggerAnim("drill-out");
           setOrient((prev) => {
             const next = prev === "portrait" ? "landscape" : "portrait";
             showToast(
@@ -1241,6 +1276,7 @@ const LinenBroadsheetApp: React.FC = () => {
         }}
         brandLogo={brandLogo}
         logoPickerOpen={logoPickerOpen}
+        onOpenLogoPicker={() => setLogoPickerOpen(true)}
         onCloseLogoPicker={() => setLogoPickerOpen(false)}
         onSelectBrandLogo={handleSelectBrandLogo}
         rollPickerActive={rollPickerActive}
@@ -1267,11 +1303,13 @@ const LinenBroadsheetApp: React.FC = () => {
         isHovering3DInteractive={isHovering3D || isHoveringProp}
         onHoverPropChange={setIsHoveringProp}
         sampleSize={workspace.meta.sampleSize}
+        cleanTopicName={stripExampleTag(workspace.meta.query)}
         topicCategory={topicCategory}
         activeEdition={route.edition}
         activeSubType={route.subType}
         hasHistory={navStack.length > 0}
-        animDir={animDir}
+        animDir={animState.dir}
+        animSeq={animState.seq}
         authState={authState}
         onLoginDemoJudge={handleLoginDemoJudge}
         onLogout={handleLogout}
@@ -1328,14 +1366,15 @@ const LinenBroadsheetApp: React.FC = () => {
         {renderActiveSpread()}
       </WalnutDeskStage>
 
-      {judgePassModalOpen &&
+      {judgePassRendered &&
         typeof document !== "undefined" &&
         createPortal(
           <div
-            className="judge-pass-backdrop"
+            className={`judge-pass-backdrop${judgePassClosing ? " is-closing" : " is-open"}`}
             id="judgePasswordModal"
             role="dialog"
             aria-modal="true"
+            aria-hidden={judgePassClosing}
             aria-labelledby="judgePassDialogTitle"
             onClick={(e) => {
               if (e.target === e.currentTarget) {

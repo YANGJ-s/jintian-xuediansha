@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type {
+  BrandLogoKey,
   BroadsheetRouteState,
   CitationItem,
   EditionCode,
@@ -18,6 +19,7 @@ import { conciseClause, stripExampleTag } from "../状态管理/本地定制与�
 import { buildSafeZhihuSearchUrlClient } from "../状态管理/专刊数据适配器";
 import { getCategoryUiCopy, resolveTopicCategory } from "../状态管理/课题分类文案字典";
 import {
+  activateOnKey,
   BatchSwitchBtn,
   CitationBadges,
   DualPlateSpread,
@@ -35,6 +37,8 @@ export interface Edition01TrendPageProps {
   coldQuery: string;
   isSearching?: boolean;
   hasHistory: boolean;
+  brandLogo?: BrandLogoKey;
+  onOpenLogoPicker?: () => void;
   onJumpHome: () => void;
   onGoBack: () => void;
   onSetPortraitHalf: (half: "left" | "right") => void;
@@ -56,6 +60,8 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
   coldQuery,
   isSearching = false,
   hasHistory,
+  brandLogo,
+  onOpenLogoPicker,
   onJumpHome,
   onGoBack,
   onSetPortraitHalf,
@@ -85,8 +91,8 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
     return () => window.removeEventListener("resize", syncViewport);
   }, []);
 
-  const isShortDesktop = viewportH <= 855;
-  const isTallDesktop = viewportH >= 1000;
+  const isShortDesktop = orient !== "portrait" && viewportH <= 855;
+  const isTallDesktop = orient !== "portrait" && viewportH >= 1000;
 
   const category = resolveTopicCategory(workspace);
   const copy = getCategoryUiCopy(category, workspace.meta.query);
@@ -115,10 +121,9 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
     });
   }, [milestones, workspace.citations]);
 
-  // 左页「适合谁 / 劝退谁」下方对称原帖支撑（标准桌面 4 篇 2×2，矮屏桌面 2 篇 1×2，与左页三阶段去重）
+  // 左页「适合谁 / 劝退谁」下方对称原帖支撑（标准桌面 4 篇 2×2，矮屏桌面与竖版各精选 2 篇，与左页三阶段去重）
   const fitProofPosts = useMemo(() => {
-    if (orient === "portrait") return [];
-    const targetPairs = isShortDesktop ? 1 : 2;
+    const targetPairs = orient === "portrait" ? 1 : isShortDesktop ? 1 : 2;
     const usedSet = new Set(milestoneCites.filter(Boolean).map((c) => (c as CitationItem).id));
     const sucEntries: Array<{
       cite: CitationItem;
@@ -192,8 +197,8 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
     return paired;
   }, [isShortDesktop, milestoneCites, orient, persp?.dissuade, persp?.succeeded, sa.citationIds, workspace.citations]);
 
-  // 右页无刷新批次轮换：桌面端展示 8 篇（双栏 4×2 饱满排布），竖屏乙面展示 5 篇紧凑态，并排除左页已展示原帖实现整版 0 撞帖
-  const targetRightCount = orient === "portrait" ? 5 : 8;
+  // 右页无刷新批次轮换：桌面端展示 8 篇（双栏 4×2 饱满排布），竖屏精选展示 3 篇呼吸态，并排除左页已展示原帖实现整版 0 撞帖
+  const targetRightCount = orient === "portrait" ? 3 : 8;
   const {
     items: rightDirectPosts,
     safeBatchIdx,
@@ -239,7 +244,7 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
     <>
       <div
         className="mod-card is-hero"
-        style={{ flexShrink: 0, gap: "6px" }}
+        style={{ flexShrink: 0, gap: orient === "portrait" ? undefined : "6px" }}
         data-cc-zone="ed01-judge"
       >
         <div className="mod-head">
@@ -256,8 +261,8 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
           style={{
             fontFamily: "var(--font-serif)",
             fontWeight: 900,
-            fontSize: orient === "portrait" ? "15px" : "16.8px",
-            lineHeight: 1.26,
+            fontSize: orient === "portrait" ? "17px" : "16.8px",
+            lineHeight: orient === "portrait" ? 1.4 : 1.26,
             color: "var(--seal-red)"
           }}
         >
@@ -267,11 +272,11 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
         <p
           style={{
             margin: 0,
-            fontSize: "11.8px",
-            lineHeight: 1.4,
+            fontSize: orient === "portrait" ? "13.5px" : "11.8px",
+            lineHeight: orient === "portrait" ? 1.62 : 1.4,
             color: "var(--ink-body)",
             display: "-webkit-box",
-            WebkitLineClamp: 2,
+            WebkitLineClamp: orient === "portrait" ? 3 : 2,
             WebkitBoxOrient: "vertical",
             overflow: "hidden"
           }}
@@ -279,13 +284,13 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
           {stripExampleTag(sa.oneYearTrendSummary)}
         </p>
 
-        {/* 三阶段开放脉络：每个阶段下附代表性 @答主 真话短句与原帖直跳 */}
+        {/* 三阶段开放脉络：竖版清爽单列纵向排布（gap 12px），每阶段附代表性 @答主 真话短句与原帖直跳 */}
         <div
           style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "4px",
-            paddingTop: "4px",
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 1fr)",
+            gap: orient === "portrait" ? "12px" : "4px",
+            paddingTop: orient === "portrait" ? "8px" : "4px",
             borderTop: "1px solid var(--rule-soft)"
           }}
           aria-label="三阶段脉络与过来人原话"
@@ -300,12 +305,13 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
                 role="button"
                 tabIndex={0}
                 onClick={() => onOpenStageProof(String(idx))}
+                onKeyDown={activateOnKey(() => onOpenStageProof(String(idx)))}
                 style={{
-                  padding: "3px 0",
+                  padding: orient === "portrait" ? "4px 0 12px" : "3px 0",
                   borderBottom: isLast ? "none" : "1px dashed var(--rule-soft)",
                   display: "flex",
                   flexDirection: "column",
-                  gap: "1px"
+                  gap: orient === "portrait" ? "5px" : "2px"
                 }}
               >
                 <div
@@ -332,18 +338,20 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
                     </span>
                     <strong
                       style={{
-                        fontSize: "12px",
+                        fontSize: orient === "portrait" ? "14px" : "12px",
+                        lineHeight: orient === "portrait" ? 1.4 : undefined,
                         color: isLast ? "var(--seal-red)" : "var(--ink)",
-                        whiteSpace: "nowrap",
+                        whiteSpace: orient === "portrait" ? "normal" : "nowrap",
                         overflow: "hidden",
                         textOverflow: "ellipsis"
                       }}
                     >
-                      {stripExampleTag(m.period)} · {conciseClause(m.title, 18)}
+                      {stripExampleTag(m.period)} · {conciseClause(m.title, orient === "portrait" ? 26 : 18)}
                     </strong>
+                    <span className="drill-cue-arrow" aria-hidden="true">▸</span>
                   </div>
 
-                  {mCite && (
+                  {mCite ? (
                     <a
                       className="inline-orig-link"
                       href={mCite.url}
@@ -354,23 +362,38 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
                       <span>@{conciseClause(mCite.authorName, 5)}原帖</span>
                       <ExtLinkIcon />
                     </a>
+                  ) : (
+                    <span className="drill-cue-tag">核验 ▸</span>
                   )}
                 </div>
 
                 <div
-                  style={{
-                    paddingLeft: "24px",
-                    fontSize: "11.5px",
-                    lineHeight: 1.3,
-                    color: "var(--ink-muted)",
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis"
-                  }}
+                  style={
+                    orient === "portrait"
+                      ? {
+                          paddingLeft: "24px",
+                          fontSize: "13.2px",
+                          lineHeight: 1.58,
+                          color: "var(--ink-muted)",
+                          display: "-webkit-box",
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden"
+                        }
+                      : {
+                          paddingLeft: "24px",
+                          fontSize: "11.5px",
+                          lineHeight: 1.3,
+                          color: "var(--ink-muted)",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis"
+                        }
+                  }
                 >
                   {mCite
-                    ? `“${conciseClause(mCite.excerpt, 30)}”`
-                    : conciseClause(m.barrierShift, 32)}
+                    ? `“${conciseClause(mCite.excerpt, orient === "portrait" ? 48 : 30)}”`
+                    : conciseClause(m.barrierShift, orient === "portrait" ? 48 : 32)}
                 </div>
               </div>
             );
@@ -449,7 +472,7 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
               style={{
                 display: "flex",
                 flexDirection: "column",
-                gap: "4px",
+                gap: orient === "portrait" ? "8px" : "4px",
                 minHeight: 0,
                 overflow: "hidden"
               }}
@@ -458,8 +481,8 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
                 <div
                   key={idx}
                   style={{
-                    fontSize: "11.6px",
-                    lineHeight: 1.34,
+                    fontSize: orient === "portrait" ? "13.5px" : "11.6px",
+                    lineHeight: orient === "portrait" ? 1.6 : 1.34,
                     color: "var(--ink-body)",
                     display: "-webkit-box",
                     WebkitLineClamp: 2,
@@ -495,7 +518,7 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
               style={{
                 display: "flex",
                 flexDirection: "column",
-                gap: "4px",
+                gap: orient === "portrait" ? "8px" : "4px",
                 minHeight: 0,
                 overflow: "hidden"
               }}
@@ -504,8 +527,8 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
                 <div
                   key={idx}
                   style={{
-                    fontSize: "11.6px",
-                    lineHeight: 1.34,
+                    fontSize: orient === "portrait" ? "13.5px" : "11.6px",
+                    lineHeight: orient === "portrait" ? 1.6 : 1.34,
                     color: "var(--ink-body)",
                     display: "-webkit-box",
                     WebkitLineClamp: 2,
@@ -523,23 +546,23 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
           </div>
         </div>
 
-        {orient !== "portrait" && fitProofPosts.length > 0 && (
+        {fitProofPosts.length > 0 && (
           <div
             style={{
-              flex: 1,
+              flex: orient === "portrait" ? undefined : 1,
               minHeight: 0,
               display: "flex",
               flexDirection: "column",
               justifyContent: "center",
-              paddingTop: isShortDesktop ? "4px" : "6px",
+              paddingTop: orient === "portrait" ? "12px" : isShortDesktop ? "4px" : "6px",
               borderTop: "1px dashed var(--rule-soft)",
-              overflow: "hidden"
+              overflow: orient === "portrait" ? "visible" : "hidden"
             }}
           >
             <div
               className="open-posts-2col"
               style={{
-                gap: isShortDesktop ? "6px 14px" : "10px 16px",
+                gap: orient === "portrait" ? "13px" : isShortDesktop ? "6px 14px" : "10px 16px",
                 alignContent: "center"
               }}
             >
@@ -551,9 +574,9 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
                   tone={item.tone}
                   tagText={item.tagText}
                   linkLabel="原帖"
-                  compact
+                  compact={orient !== "portrait"}
                   hideTitle
-                  maxLines={isShortDesktop ? 1 : isTallDesktop ? 3 : 2}
+                  maxLines={orient === "portrait" ? 2 : isShortDesktop ? 1 : isTallDesktop ? 3 : 2}
                 />
               ))}
             </div>
@@ -627,24 +650,24 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
         )}
       </div>
 
-      {/* 上层：无框精炼左右对比（拆掉套娃方框，仅靠单细竖线与底细横线收口） */}
+      {/* 上层：无框精炼对比（竖版改为单列上下对照，横版保持双栏单细竖线收口） */}
       <div
         style={{
-          paddingBottom: isShortDesktop ? "5px" : "7px",
+          paddingBottom: orient === "portrait" ? "12px" : isShortDesktop ? "5px" : "7px",
           borderBottom: "1px solid var(--rule-mid)",
           display: "flex",
           flexDirection: "column",
-          gap: isShortDesktop ? "4px" : "6px",
+          gap: orient === "portrait" ? "10px" : isShortDesktop ? "4px" : "6px",
           flexShrink: 0
         }}
       >
         <div
           style={{
-            fontSize: "11.8px",
+            fontSize: orient === "portrait" ? "13.2px" : "11.8px",
             fontWeight: 700,
             color: "var(--ink)",
-            lineHeight: 1.32,
-            whiteSpace: "nowrap",
+            lineHeight: orient === "portrait" ? 1.5 : 1.32,
+            whiteSpace: orient === "portrait" ? "normal" : "nowrap",
             overflow: "hidden",
             textOverflow: "ellipsis"
           }}
@@ -656,8 +679,8 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            gap: 0
+            gridTemplateColumns: orient === "portrait" ? "minmax(0, 1fr)" : "1fr 1fr",
+            gap: orient === "portrait" ? "10px" : 0
           }}
         >
           <div
@@ -665,14 +688,17 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
             role="button"
             tabIndex={0}
             style={{
-              paddingRight: "12px",
-              fontSize: "11.5px",
-              lineHeight: isShortDesktop ? 1.3 : 1.34
+              paddingRight: orient === "portrait" ? 0 : "12px",
+              paddingBottom: orient === "portrait" ? "10px" : 0,
+              borderBottom: orient === "portrait" ? "1px dashed var(--rule-soft)" : "none",
+              fontSize: orient === "portrait" ? "13.4px" : "11.5px",
+              lineHeight: orient === "portrait" ? 1.58 : isShortDesktop ? 1.3 : 1.34
             }}
             onClick={() => onOpenStageProof("early")}
+            onKeyDown={activateOnKey(() => onOpenStageProof("early"))}
           >
             <strong style={{ color: "var(--ink-muted)", display: "block", marginBottom: "2px" }}>
-              {copy.ed01.contrastLeftTag} ▸
+              {copy.ed01.contrastLeftTag} <span className="drill-cue-arrow" aria-hidden="true">▸</span>
             </strong>
             <span
               style={{
@@ -694,15 +720,16 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
             role="button"
             tabIndex={0}
             style={{
-              paddingLeft: "12px",
-              borderLeft: "1px solid var(--rule-soft)",
-              fontSize: "11.5px",
-              lineHeight: isShortDesktop ? 1.3 : 1.34
+              paddingLeft: orient === "portrait" ? 0 : "12px",
+              borderLeft: orient === "portrait" ? "none" : "1px solid var(--rule-soft)",
+              fontSize: orient === "portrait" ? "13.4px" : "11.5px",
+              lineHeight: orient === "portrait" ? 1.58 : isShortDesktop ? 1.3 : 1.34
             }}
             onClick={() => onOpenStageProof("recent")}
+            onKeyDown={activateOnKey(() => onOpenStageProof("recent"))}
           >
             <strong style={{ color: "var(--seal-red)", display: "block", marginBottom: "2px" }}>
-              {copy.ed01.contrastRightTag} ▸
+              {copy.ed01.contrastRightTag} <span className="drill-cue-arrow" aria-hidden="true">▸</span>
             </strong>
             <span
               style={{
@@ -724,7 +751,7 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
         </div>
       </div>
 
-      {/* 下层核心区：开放式双栏流排列 8 篇（竖版 5 篇）知乎真实原帖回答摘录，支持换批 */}
+      {/* 下层核心区：开放式双栏流排列 8 篇（竖版精选 3 篇单列）知乎真实原帖回答摘录，支持换批 */}
       {rightDirectPosts.length > 0 ? (
         <div
           className="open-posts-2col"
@@ -732,19 +759,19 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
             flex: 1,
             minHeight: 0,
             alignContent:
-              orient === "portrait" || rightDirectPosts.length >= 6
+              rightDirectPosts.length >= 6 && orient !== "portrait"
                 ? "space-between"
                 : "flex-start",
             gap:
               orient === "portrait"
-                ? "6px"
+                ? "14px"
                 : isShortDesktop
                   ? "7px 14px"
                   : isTallDesktop
                     ? "14px 20px"
                     : "10px 18px",
-            paddingTop: orient === "portrait" ? "0" : "2px",
-            overflow: "hidden"
+            paddingTop: "2px",
+            overflow: orient === "portrait" ? "visible" : "hidden"
           }}
           data-ed01-direct-posts="1"
         >
@@ -754,9 +781,11 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
               citation={cite}
               tone={idx % 3 === 0 ? "warm" : idx % 3 === 1 ? "default" : "sage"}
               linkLabel="原帖"
-              compact={orient === "portrait" || isShortDesktop}
+              compact={isShortDesktop}
               hideTitle={orient === "portrait" || isShortDesktop}
-              maxLines={orient === "portrait" ? 1 : isShortDesktop ? 2 : isTallDesktop ? 3 : 2}
+              maxLines={orient === "portrait" ? 2 : isShortDesktop ? 2 : isTallDesktop ? 3 : 2}
+              staggerIdx={idx}
+              batchSeq={batchIdx}
             />
           ))}
         </div>
@@ -837,6 +866,8 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
       coldQuery={coldQuery}
       isSearching={isSearching}
       hasHistory={hasHistory}
+      brandLogo={brandLogo}
+      onOpenLogoPicker={onOpenLogoPicker}
       halfLeftLabel={`① 上半页 · ${copy.ed00.s01Tag}与适合谁`}
       halfRightLabel="② 下半页 · 对比与知乎真帖流"
       leftPlate={leftPlate}

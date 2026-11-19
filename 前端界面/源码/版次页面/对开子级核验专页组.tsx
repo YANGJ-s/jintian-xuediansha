@@ -1,5 +1,6 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
+  BrandLogoKey,
   BroadsheetRouteState,
   BroadsheetSubParams,
   CuratedSeedSummary,
@@ -12,7 +13,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   BoltActionIcon,
-  CheckTickIcon,
+  CinnabarSealIcon,
   ClockTimeIcon,
   ExtLinkIcon,
   HollowCinnabarSealSvg,
@@ -45,6 +46,8 @@ export interface SubProofSpreadsProps {
   coldQuery: string;
   isSearching?: boolean;
   hasHistory: boolean;
+  brandLogo?: BrandLogoKey;
+  onOpenLogoPicker?: () => void;
   fiveDim: FiveDimCustomizationState;
   checkedNodeIds: Set<string>;
   onUpdateSubParams: (partial: Partial<BroadsheetSubParams>) => void;
@@ -69,6 +72,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
   coldQuery,
   isSearching = false,
   hasHistory,
+  brandLogo,
+  onOpenLogoPicker,
   fiveDim,
   checkedNodeIds,
   onUpdateSubParams,
@@ -83,6 +88,16 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
   onSetPortraitHalf,
   onSetSubTab05
 }) => {
+  const [justStampedSeq, setJustStampedSeq] = useState<number>(0);
+  const [justStampedActive, setJustStampedActive] = useState<boolean>(false);
+  const stampTimerRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (stampTimerRef.current) window.clearTimeout(stampTimerRef.current);
+    };
+  }, []);
+
   const subType = route.subType;
   const p = route.subParams || {};
 
@@ -111,6 +126,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     coldQuery,
     isSearching,
     hasHistory,
+    brandLogo,
+    onOpenLogoPicker,
     onJumpHome,
     onClearSubPage,
     onGoBack,
@@ -181,30 +198,38 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: orient === "portrait" ? "1fr" : "108px minmax(0, 1fr)",
+              gridTemplateColumns: orient === "portrait" ? "minmax(0, 1fr)" : "108px minmax(0, 1fr)",
               gap: "14px",
               alignItems: "stretch",
               flex: 1,
+              minWidth: 0,
               minHeight: 0
             }}
           >
-            <CopperplateEngravingFigure art={art} hideCaption className="desktop-only" />
+            <CopperplateEngravingFigure
+              art={art}
+              hideCaption
+              className={orient === "portrait" ? "portrait-seed-engraving" : undefined}
+            />
             <div
               style={{
                 display: "flex",
                 flexDirection: "column",
                 justifyContent: "space-between",
                 minWidth: 0,
+                maxWidth: "100%",
                 gap: "5px"
               }}
             >
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <div
                   style={{
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "baseline",
                     gap: "6px",
+                    minWidth: 0,
+                    flexWrap: "wrap",
                     marginBottom: "5px"
                   }}
                 >
@@ -214,7 +239,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
                       {stripExampleTag(s.defaultQuery)}
                     </strong>
                   </div>
-                  <span className="tag-pill is-blue num-tab">{s.sampleSize} 篇知乎真帖</span>
+                  <span className="tag-pill is-blue num-tab" style={{ flexShrink: 0 }}>{s.sampleSize} 篇知乎真帖</span>
                 </div>
                 <div style={{ fontSize: "12.2px", color: "var(--ink-body)", marginBottom: "4px" }}>
                   <strong>一句话实话：</strong>
@@ -360,8 +385,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     }
 
     const leftPlate = (
-      <div className="mod-card is-hero" style={{ flex: 1, justifyContent: "space-between" }}>
-        <div>
+      <div className="mod-card is-hero" style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>
+        <div style={{ minWidth: 0, maxWidth: "100%" }}>
           <div className="mod-head" style={{ marginBottom: "8px" }}>
             <div className="mod-head-left">
               <SectionOrderStamp num="01" tone="red" size="inner" />
@@ -445,6 +470,9 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
+            gap: "6px",
+            minWidth: 0,
             paddingTop: "8px",
             borderTop: "1px solid var(--rule-soft)"
           }}
@@ -467,7 +495,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         badgeNum="02"
         boxTitle="对应的知乎真实回答与专栏"
         page={p.page || 1}
-        perPage={3}
+        perPage={orient === "portrait" ? 4 : 3}
+        orient={orient}
         onChangePage={(nextPage) => onUpdateSubParams({ page: nextPage })}
       />
     );
@@ -495,8 +524,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     const curLabel = stripExampleTag(curBucket?.label || "统计详情");
 
     const leftPlate = (
-      <div className="mod-card is-hero" style={{ flex: 1, justifyContent: "space-between" }}>
-        <div>
+      <div className="mod-card is-hero" style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>
+        <div style={{ minWidth: 0, maxWidth: "100%" }}>
           <div className="mod-head" style={{ marginBottom: "8px" }}>
             <div className="mod-head-left">
               <SectionOrderStamp num="01" tone="red" size="inner" />
@@ -600,6 +629,9 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
+            gap: "6px",
+            minWidth: 0,
             paddingTop: "8px",
             borderTop: "1px solid var(--rule-soft)"
           }}
@@ -648,7 +680,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         badgeNum="02"
         boxTitle={`提到「${curLabel}」的知乎真实原帖`}
         page={p.page || 1}
-        perPage={3}
+        perPage={orient === "portrait" ? 4 : 3}
+        orient={orient}
         onChangePage={(nextPage) => onUpdateSubParams({ page: nextPage })}
       />
     );
@@ -673,14 +706,14 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     const shortName = stripExampleTag(ch?.platformName || "").split("（")[0];
 
     const leftPlate = (
-      <div className="mod-card is-hero" style={{ flex: 1, justifyContent: "space-between" }}>
-        <div>
-          <div className="mod-head" style={{ marginBottom: "8px" }}>
+      <div className="mod-card is-hero" style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>
+        <div style={{ minWidth: 0, maxWidth: "100%" }}>
+          <div className="mod-head" style={{ marginBottom: "8px", flexWrap: orient === "portrait" ? "wrap" : "nowrap" }}>
             <div className="mod-head-left">
               <SectionOrderStamp num="01" tone="red" size="inner" />
               <h2 className="mod-title">{stripExampleTag(ch?.platformName)}</h2>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
               <DifficultyMeter diffText={ch?.coldStartDifficulty} />
               <span className="tag-pill is-red">{stripExampleTag(ch?.coldStartDifficulty)}</span>
             </div>
@@ -754,6 +787,9 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
+            gap: "6px",
+            minWidth: 0,
             paddingTop: "8px",
             borderTop: "1px solid var(--rule-soft)"
           }}
@@ -776,7 +812,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         badgeNum="02"
         boxTitle={`聊到「${shortName}」的知乎真实原帖`}
         page={p.page || 1}
-        perPage={3}
+        perPage={orient === "portrait" ? 4 : 3}
+        orient={orient}
         onChangePage={(nextPage) => onUpdateSubParams({ page: nextPage })}
       />
     );
@@ -807,8 +844,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     const opp0 = oppositeList[0] || null;
 
     const leftPlate = (
-      <div className="mod-card is-hero" style={{ flex: 1, justifyContent: "space-between" }}>
-        <div>
+      <div className="mod-card is-hero" style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>
+        <div style={{ minWidth: 0, maxWidth: "100%" }}>
           <div className="mod-head" style={{ marginBottom: "8px" }}>
             <div className="mod-head-left">
               <SectionOrderStamp num="01" tone="red" size="inner" />
@@ -892,6 +929,9 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
+            gap: "6px",
+            minWidth: 0,
             paddingTop: "8px",
             borderTop: "1px solid var(--rule-soft)"
           }}
@@ -915,7 +955,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         badgeNum="02"
         boxTitle={`这条真话对应的知乎原帖 [${cur?.citationId || ""}]`}
         page={1}
-        perPage={3}
+        perPage={orient === "portrait" ? 4 : 3}
+        orient={orient}
       />
     );
 
@@ -969,8 +1010,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
       `所属阶段：${stripExampleTag(node?.stageLabel)} · 单次建议约 ${node?.estimatedMinutes || 25} 分钟（右边附 ${node?.citationIds?.length || 0} 篇知乎过来人怎么练的原帖）。`;
 
     const leftPlate = (
-      <div className="mod-card is-hero" style={{ flex: 1, justifyContent: "space-between" }}>
-        <div>
+      <div className="mod-card is-hero" style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>
+        <div style={{ minWidth: 0, maxWidth: "100%" }}>
           <div className="mod-head" style={{ marginBottom: "6px" }}>
             <div className="mod-head-left">
               <SectionOrderStamp num={`0${idx + 1}`} tone="red" size="inner" />
@@ -992,7 +1033,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
             {stripExampleTag(nodeSummary)}
           </p>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 }}>
             {slotDefs.map((sd, sIdx) => {
               const active = fiveDim.sessionSlice === sd.key;
               const txt = stripExampleTag(node?.microActionByTime?.[sd.key] || "");
@@ -1004,6 +1045,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
                   onClick={() => onUpdateFiveDim({ sessionSlice: sd.key })}
                   style={{
                     width: "100%",
+                    minWidth: 0,
                     textAlign: "left",
                     padding: "7px 2px",
                     border: "none",
@@ -1016,6 +1058,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "baseline",
+                      gap: "6px",
+                      minWidth: 0,
                       marginBottom: "3px"
                     }}
                   >
@@ -1024,6 +1068,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
                         display: "inline-flex",
                         alignItems: "center",
                         gap: "5px",
+                        minWidth: 0,
                         fontSize: "12.4px",
                         color: active ? "var(--seal-red)" : "var(--ink)"
                       }}
@@ -1031,7 +1076,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
                       {sd.icon}
                       <span>{sd.label}</span>
                     </strong>
-                    <span className={`tag-pill ${active ? "is-red" : ""}`}>
+                    <span className={`tag-pill ${active ? "is-red" : ""}`} style={{ flexShrink: 0 }}>
                       {active ? "当前选中" : "点此切换"}
                     </span>
                   </div>
@@ -1049,18 +1094,35 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
             gap: "6px",
+            minWidth: 0,
             paddingTop: "8px",
             borderTop: "1px solid var(--rule-soft)"
           }}
         >
           <button
             type="button"
-            className={`action-btn ${stamped ? "is-dark" : "is-primary"}`}
-            onClick={() => node && onToggleNodeCheckin(node.id)}
+            className={`action-btn cinnabar-stamp-btn ${
+              stamped ? "is-primary is-stamped" : ""
+            }${justStampedActive && stamped ? ` is-just-stamped-${justStampedSeq % 2}` : ""}`}
+            onClick={() => {
+              if (!node) return;
+              if (!stamped) {
+                if (stampTimerRef.current) window.clearTimeout(stampTimerRef.current);
+                setJustStampedSeq((s) => s + 1);
+                setJustStampedActive(true);
+                stampTimerRef.current = window.setTimeout(() => {
+                  setJustStampedActive(false);
+                }, 560);
+              } else {
+                setJustStampedActive(false);
+              }
+              onToggleNodeCheckin(node.id);
+            }}
           >
-            <CheckTickIcon />
-            <span>{stamped ? "已打卡完成（点此取消）" : "打卡：这步我做完了"}</span>
+            <CinnabarSealIcon size={12} />
+            <span>{stamped ? "已盖章打卡（点此取消）" : "盖朱砂章：这步我练完了"}</span>
           </button>
 
           <div style={{ display: "flex", gap: "6px" }}>
@@ -1094,7 +1156,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         badgeNum="02"
         boxTitle="支撑这步练法的知乎真实原帖"
         page={p.page || 1}
-        perPage={3}
+        perPage={orient === "portrait" ? 4 : 3}
+        orient={orient}
         onChangePage={(nextPage) => onUpdateSubParams({ page: nextPage })}
       />
     );
@@ -1127,8 +1190,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
           : "按需小额购买");
 
     const leftPlate = (
-      <div className="mod-card is-hero" style={{ flex: 1, justifyContent: "space-between" }}>
-        <div>
+      <div className="mod-card is-hero" style={{ flex: 1, minWidth: 0, justifyContent: "space-between" }}>
+        <div style={{ minWidth: 0, maxWidth: "100%" }}>
           <div className="mod-head" style={{ marginBottom: "8px" }}>
             <div className="mod-head-left">
               <SectionOrderStamp num="01" tone="red" size="inner" />
@@ -1166,7 +1229,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
               {stripExampleTag(t?.bestFor)}
             </div>
             {t?.officialUrl && (
-              <div style={{ marginTop: "4px" }}>
+              <div style={{ marginTop: "4px", wordBreak: "break-all" }}>
                 <a href={t.officialUrl} target="_blank" rel="noopener noreferrer">
                   打开官网/直达链接 ({t.officialUrl})
                   <ExtLinkIcon />
@@ -1208,6 +1271,9 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
+            gap: "6px",
+            minWidth: 0,
             paddingTop: "8px",
             borderTop: "1px solid var(--rule-soft)"
           }}
@@ -1230,7 +1296,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         badgeNum="02"
         boxTitle={`聊到「${shortName}」的知乎真实原帖`}
         page={p.page || 1}
-        perPage={3}
+        perPage={orient === "portrait" ? 4 : 3}
+        orient={orient}
         onChangePage={(nextPage) => onUpdateSubParams({ page: nextPage })}
       />
     );
@@ -1247,7 +1314,8 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     );
   }
 
-  // ==================== 8. 全局子页：原声存根总室 (dossier-room，单屏扩容至 8 篇真实知乎原帖！) ====================
+  // ==================== 8. 全局子页：原声存根总室 (dossier-room，桌面横版单屏 8 篇，竖版每页精选 4 篇) ====================
+  const isPortraitDossier = orient === "portrait";
   const allKeys = Object.keys(workspace.citations || {});
   const pinnedId = p.pinnedId || "";
   const orderedIds =
@@ -1256,13 +1324,13 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
       : allKeys;
 
   const perHalf = 4;
-  const perSpread = perHalf * 2;
+  const perSpread = isPortraitDossier ? 4 : perHalf * 2;
   const total = orderedIds.length;
   const totalPages = Math.max(1, Math.ceil(total / perSpread));
   const curPage = Math.max(1, Math.min(totalPages, Number(p.page) || 1));
   const start = (curPage - 1) * perSpread;
   const leftIds = orderedIds.slice(start, start + perHalf);
-  const rightIds = orderedIds.slice(start + perHalf, start + perSpread);
+  const rightIds = isPortraitDossier ? [] : orderedIds.slice(start + perHalf, start + perSpread);
   const safeDossierSearchUrl = buildSafeZhihuSearchUrlClient(`${workspace.meta.query} 经验 真实感受`);
 
   const pagerBar = (
@@ -1271,7 +1339,9 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         display: "flex",
         justifyContent: "space-between",
         alignItems: "center",
-        padding: "4px 2px 0",
+        gap: "6px",
+        minWidth: 0,
+        padding: isPortraitDossier ? "10px 2px 0" : "4px 2px 0",
         borderTop: "1px solid var(--rule-soft)",
         flexShrink: 0
       }}
@@ -1285,7 +1355,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         <ArrowLeftIcon />
         <span>上一页</span>
       </button>
-      <span className="num-tab" style={{ fontSize: "11.8px", fontWeight: 700, color: "var(--ink-muted)" }}>
+      <span className="num-tab" style={{ fontSize: "11.8px", fontWeight: 700, color: "var(--ink-muted)", textAlign: "center" }}>
         第 {curPage} / {totalPages} 页（共 {total} 篇知乎原帖）
       </span>
       <button
@@ -1306,21 +1376,57 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         display: "flex",
         justifyContent: "space-between",
         alignItems: "center",
-        padding: "4px 2px 0",
+        gap: "6px",
+        minWidth: 0,
+        flexWrap: isPortraitDossier ? "wrap" : "nowrap",
+        padding: isPortraitDossier ? "8px 2px 0" : "4px 2px 0",
         borderTop: "1px solid var(--rule-soft)",
         fontSize: "11.5px",
         color: "var(--ink-muted)",
         flexShrink: 0
       }}
     >
-      <span>每篇存根均保留原始知乎链接，点击标题或「看知乎原帖」直达核验</span>
-      <span className="num-tab" style={{ fontWeight: 700, color: "var(--ink)" }}>
-        单屏双栏 {perSpread} 篇直排
+      <span style={{ minWidth: 0 }}>每篇存根均保留原始知乎链接，点击标题或「看知乎原帖」直达核验</span>
+      <span className="num-tab" style={{ fontWeight: 700, color: "var(--ink)", flexShrink: 0 }}>
+        {isPortraitDossier ? `每页 4 篇 · 共 ${total} 篇` : `单屏双栏 ${perSpread} 篇直排`}
       </span>
     </div>
   );
 
-  const leftDossier = (
+  const emptyDossierCard = (
+    <div
+      className="mod-card"
+      style={{
+        flex: 1,
+        alignItems: "center",
+        justifyContent: "center",
+        textAlign: "center",
+        gap: "12px",
+        padding: "16px 8px"
+      }}
+    >
+      <HollowCinnabarSealSvg size={44} />
+      <div style={{ fontSize: "13px", lineHeight: 1.56, color: "var(--ink-body)", maxWidth: "360px" }}>
+        <strong style={{ color: "var(--seal-red)", display: "block", marginBottom: "4px" }}>
+          当前冷门课题暂无已提取的知乎原帖存根
+        </strong>
+        <span>本刊坚持「有真帖不编数」，绝不伪造虚拟答主与假引文。</span>
+      </div>
+      <a
+        className="action-btn is-primary"
+        href={safeDossierSearchUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <span>前往知乎站内检索「{stripExampleTag(workspace.meta.query)}」</span>
+        <ExtLinkIcon />
+      </a>
+    </div>
+  );
+
+  const leftDossier = isPortraitDossier && total === 0 ? (
+    emptyDossierCard
+  ) : (
     <>
       <AnswerListBox
         citationsMap={workspace.citations}
@@ -1329,16 +1435,18 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
         badgeNum="01"
         boxTitle={
           pinnedId && curPage === 1
-            ? `当前查看原帖 [${pinnedId}] 及其他真实回答（第 ${start + 1}–${start + leftIds.length} 篇）`
+            ? `当前查看原帖 [${pinnedId}] 及其他回答（第 ${start + 1}–${start + leftIds.length} 篇）`
             : leftIds.length > 0
               ? `知乎真实原帖（第 ${start + 1}–${start + leftIds.length} 篇）`
               : "知乎真实原帖存根（暂无已收录条目）"
         }
         page={1}
         perPage={perHalf}
+        orient={orient}
         hidePager
       />
-      {orient === "portrait" ? pagerBar : leftFooterNote}
+      {isPortraitDossier && totalPages > 1 && pagerBar}
+      {leftFooterNote}
     </>
   );
 
@@ -1353,36 +1461,11 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
           boxTitle={`知乎真实原帖（第 ${start + perHalf + 1}–${start + perHalf + rightIds.length} 篇）`}
           page={1}
           perPage={perHalf}
+          orient={orient}
           hidePager
         />
       ) : total === 0 ? (
-        <div
-          className="mod-card"
-          style={{
-            flex: 1,
-            alignItems: "center",
-            justifyContent: "center",
-            textAlign: "center",
-            gap: "10px"
-          }}
-        >
-          <HollowCinnabarSealSvg size={44} />
-          <div style={{ fontSize: "12.5px", lineHeight: 1.5, color: "var(--ink-body)", maxWidth: "360px" }}>
-            <strong style={{ color: "var(--seal-red)", display: "block", marginBottom: "4px" }}>
-              当前冷门课题暂无已提取的知乎原帖存根
-            </strong>
-            <span>本刊坚持「有真帖不编数」，绝不伪造虚拟答主与假引文。</span>
-          </div>
-          <a
-            className="action-btn is-primary"
-            href={safeDossierSearchUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <span>前往知乎站内检索「{stripExampleTag(workspace.meta.query)}」</span>
-            <ExtLinkIcon />
-          </a>
-        </div>
+        emptyDossierCard
       ) : (
         <div
           className="mod-card"
@@ -1420,7 +1503,7 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
       halfLeftLabel={`① 上半页 · 知乎原帖 (${leftHalfRange})`}
       halfRightLabel={`② 下半页 · 知乎原帖 (${rightHalfRange})`}
       leftPlate={leftDossier}
-      rightPlate={rightDossier}
+      rightPlate={isPortraitDossier ? null : rightDossier}
     />
   );
 };

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type {
+  BrandLogoKey,
   BroadsheetRouteState,
   CitationItem,
   OrientMode,
@@ -17,6 +18,7 @@ import { conciseClause, stripExampleTag } from "../状态管理/本地定制与�
 import { buildSafeZhihuSearchUrlClient } from "../状态管理/专刊数据适配器";
 import { getCategoryUiCopy, resolveTopicCategory } from "../状态管理/课题分类文案字典";
 import {
+  activateOnKey,
   BatchSwitchBtn,
   DifficultyMeter,
   DualPlateSpread,
@@ -33,6 +35,8 @@ export interface Edition03ChannelDebatePageProps {
   coldQuery: string;
   isSearching?: boolean;
   hasHistory: boolean;
+  brandLogo?: BrandLogoKey;
+  onOpenLogoPicker?: () => void;
   onJumpHome: () => void;
   onGoBack: () => void;
   onSetPortraitHalf: (half: "left" | "right") => void;
@@ -54,6 +58,8 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
   coldQuery,
   isSearching = false,
   hasHistory,
+  brandLogo,
+  onOpenLogoPicker,
   onJumpHome,
   onGoBack,
   onSetPortraitHalf,
@@ -198,7 +204,7 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
     }
 
     // 2. 右页：冷水帖池 vs 跑通经验池元数据字典与全池分批轮换
-    const disWant = orient === "portrait" ? 3 : isShortDesktop ? 4 : 5;
+    const disWant = orient === "portrait" ? 2 : isShortDesktop ? 4 : 5;
     const sucWant = orient === "portrait" ? 2 : isShortDesktop ? 4 : 5;
     const totalPkSlots = disWant + sucWant;
 
@@ -411,7 +417,13 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
   const leftPlate = (
     <div
       className="mod-card"
-      style={{ flex: 1, justifyContent: "space-between", gap: isShortDesktop ? "5px" : "7px" }}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        maxWidth: "100%",
+        justifyContent: "space-between",
+        gap: isShortDesktop ? "5px" : "7px"
+      }}
       data-cc-zone="ed03-channels"
     >
       <div className="mod-head">
@@ -436,11 +448,13 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
         <div
           style={{
             flex: 1,
+            minWidth: 0,
+            maxWidth: "100%",
             minHeight: 0,
             display: "flex",
             flexDirection: "column",
             justifyContent: "flex-start",
-            gap: isShortDesktop ? "4px" : isTallDesktop ? "10px" : "6px"
+            gap: orient === "portrait" ? "14px" : isShortDesktop ? "4px" : isTallDesktop ? "10px" : "6px"
           }}
         >
           {visibleChannels.map((ch, idx) => {
@@ -448,6 +462,7 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
             const chPosts = channelPostsByIdx[idx] || [];
             const isLast = idx === visibleChannels.length - 1;
             const useTwoColQuotes = orient !== "portrait" && chPosts.length >= 2;
+            const indentLeft = orient === "portrait" ? "12px" : "24px";
 
             return (
               <div
@@ -457,16 +472,19 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
                 role="button"
                 data-open-channel={idx}
                 onClick={() => onOpenChannelDetail(idx)}
+                onKeyDown={activateOnKey(() => onOpenChannelDetail(idx))}
                 style={{
-                  flex: 1,
+                  flex: orient === "portrait" ? "0 0 auto" : 1,
+                  minWidth: 0,
+                  maxWidth: "100%",
                   minHeight: 0,
-                  padding: isShortDesktop ? "4px 0 5px" : "5px 0 7px",
+                  padding: orient === "portrait" ? "4px 0 14px" : isShortDesktop ? "4px 0 5px" : "5px 0 7px",
                   background: "transparent",
                   borderBottom: isLast ? "none" : "1px dashed var(--rule-mid)",
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "flex-start",
-                  gap: isShortDesktop ? "3px" : isTallDesktop ? "6px" : "4px",
+                  gap: orient === "portrait" ? "7px" : isShortDesktop ? "3px" : isTallDesktop ? "6px" : "4px",
                   overflow: "hidden"
                 }}
               >
@@ -475,10 +493,12 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "baseline",
-                    gap: "8px"
+                    gap: "8px",
+                    minWidth: 0,
+                    flexWrap: orient === "portrait" ? "wrap" : "nowrap"
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "baseline", gap: "7px", minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: "7px", minWidth: 0, flex: "1 1 150px" }}>
                     <span
                       className="editorial-step-num"
                       style={{ fontSize: isShortDesktop ? "20px" : "22px" }}
@@ -487,16 +507,18 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
                     </span>
                     <strong
                       style={{
+                        minWidth: 0,
                         fontFamily: "var(--font-serif)",
-                        fontSize: "13.8px",
+                        fontSize: orient === "portrait" ? "15px" : "13.8px",
                         color: "var(--ink)",
-                        whiteSpace: "nowrap",
+                        whiteSpace: orient === "portrait" ? "normal" : "nowrap",
                         overflow: "hidden",
                         textOverflow: "ellipsis"
                       }}
                     >
                       {stripExampleTag(ch.platformName)}
                     </strong>
+                    <span className="drill-cue-arrow" aria-hidden="true">▸</span>
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
@@ -512,10 +534,11 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
 
                 <div
                   style={{
-                    paddingLeft: "24px",
-                    fontSize: "11.5px",
+                    minWidth: 0,
+                    paddingLeft: indentLeft,
+                    fontSize: orient === "portrait" ? "13px" : "11.5px",
                     color: "var(--ink-muted)",
-                    whiteSpace: "nowrap",
+                    whiteSpace: orient === "portrait" ? "normal" : "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis"
                   }}
@@ -529,12 +552,14 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
 
                 <div
                   style={{
-                    paddingLeft: "24px",
-                    fontSize: "11.6px",
+                    minWidth: 0,
+                    paddingLeft: indentLeft,
+                    fontSize: orient === "portrait" ? "13.5px" : "11.6px",
                     color: "var(--ink-body)",
-                    lineHeight: 1.34,
+                    lineHeight: orient === "portrait" ? 1.58 : 1.34,
                     display: "-webkit-box",
-                    WebkitLineClamp: isTallDesktop ? 3 : isShortDesktop ? 1 : 2,
+                    WebkitLineClamp:
+                      orient === "portrait" ? 2 : isTallDesktop ? 3 : isShortDesktop ? 1 : 2,
                     WebkitBoxOrient: "vertical",
                     overflow: "hidden"
                   }}
@@ -548,36 +573,44 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
                     style={
                       useTwoColQuotes
                         ? {
-                            paddingLeft: "24px",
+                            minWidth: 0,
+                            maxWidth: "100%",
+                            paddingLeft: indentLeft,
                             paddingTop: "2px",
                             display: "grid",
                             gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
                             gap: isShortDesktop ? "8px" : "10px"
                           }
                         : {
-                            paddingLeft: "24px",
+                            minWidth: 0,
+                            maxWidth: "100%",
+                            paddingLeft: indentLeft,
                             paddingTop: "2px",
                             display: "flex",
                             flexDirection: "column",
-                            gap: "4px"
+                            gap: "12px"
                           }
                     }
                   >
-                    {chPosts.map((cite) => (
-                      <div key={cite.id} style={{ minWidth: 0 }}>
+                    {chPosts.map((cite, cIdx) => (
+                      <div key={cite.id} style={{ minWidth: 0, maxWidth: "100%" }}>
                         <InlineZhihuPostCard
                           citation={cite}
                           tone="default"
                           linkLabel="原帖"
-                          compact
+                          compact={orient !== "portrait"}
                           hideTitle
                           maxLines={
-                            orient === "portrait" || isShortDesktop
-                              ? 1
-                              : isTallDesktop
-                                ? 3
-                                : 2
+                            orient === "portrait"
+                              ? 2
+                              : isShortDesktop
+                                ? 1
+                                : isTallDesktop
+                                  ? 3
+                                  : 2
                           }
+                          staggerIdx={idx + cIdx}
+                          batchSeq={chBatchIdx}
                         />
                       </div>
                     ))}
@@ -590,7 +623,7 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
       ) : (
         <div className="honest-empty-box" style={{ margin: "auto 0" }}>
           <HollowCinnabarSealSvg size={38} />
-          <div style={{ fontSize: "11.6px", lineHeight: 1.4 }}>
+          <div style={{ fontSize: "11.6px", lineHeight: 1.4, minWidth: 0 }}>
             <strong
               style={{
                 color: "var(--seal-red)",
@@ -614,14 +647,17 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
 
       <div
         style={{
+          minWidth: 0,
+          maxWidth: "100%",
           paddingTop: "5px",
           borderTop: "1px solid var(--rule-soft)",
-          fontSize: "11.5px",
+          fontSize: orient === "portrait" ? "12.2px" : "11.5px",
+          lineHeight: orient === "portrait" ? 1.45 : undefined,
           color: "var(--ink-body)",
           flexShrink: 0,
-          whiteSpace: "nowrap",
+          whiteSpace: orient === "portrait" ? "normal" : "nowrap",
           overflow: "hidden",
-          textOverflow: "ellipsis"
+          textOverflow: orient === "portrait" ? "clip" : "ellipsis"
         }}
       >
         <strong style={{ color: "var(--ink)" }}>花销底线提醒：</strong>
@@ -641,7 +677,13 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
   const rightPlate = (
     <div
       className="mod-card"
-      style={{ flex: 1, justifyContent: "space-between", gap: isShortDesktop ? "5px" : "7px" }}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        maxWidth: "100%",
+        justifyContent: "space-between",
+        gap: isShortDesktop ? "5px" : "7px"
+      }}
       data-cc-zone="ed03-pk"
     >
       <div className="mod-head">
@@ -672,6 +714,9 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
                 display: "flex",
                 alignItems: "baseline",
                 justifyContent: "space-between",
+                gap: "6px",
+                flexWrap: "wrap",
+                minWidth: 0,
                 paddingBottom: "3px",
                 borderBottom: "1px solid var(--rule-soft)",
                 fontSize: "12.2px",
@@ -680,11 +725,11 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
                 flexShrink: 0
               }}
             >
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", minWidth: 0 }}>
                 <WarnTriangleIcon />
                 <span>{copy.ed03.disHeading}</span>
               </span>
-              <span style={{ fontSize: "11.3px", fontWeight: 600, color: "var(--ink-muted)" }}>
+              <span style={{ fontSize: "11.3px", fontWeight: 600, color: "var(--ink-muted)", flexShrink: 0 }}>
                 先看栽在哪 · {disPosts.length}篇
               </span>
             </div>
@@ -692,37 +737,47 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
             <div
               style={{
                 flex: 1,
+                minWidth: 0,
+                maxWidth: "100%",
                 minHeight: 0,
                 display: "flex",
                 flexDirection: "column",
                 justifyContent:
                   orient !== "portrait" && disPosts.length >= 4 ? "space-between" : "flex-start",
-                gap: orient === "portrait" ? "4px" : isShortDesktop ? "5px" : "7px",
-                paddingTop: orient === "portrait" ? "0" : "2px"
+                gap: orient === "portrait" ? "13px" : isShortDesktop ? "5px" : "7px",
+                paddingTop: orient === "portrait" ? "2px" : "2px"
               }}
             >
-              {disPosts.map((dp, i) => (
-                <div
-                  key={`dis-${dp.cite.id}-${i}`}
-                  style={{ cursor: "pointer", minWidth: 0 }}
-                  onClick={() =>
-                    dp.perspIdx !== null
-                      ? onOpenPerspectiveDetail("dissuade", dp.perspIdx)
-                      : onOpenCitation(dp.cite.id)
-                  }
-                >
-                  <InlineZhihuPostCard
-                    citation={dp.cite}
-                    customQuote={dp.quote}
-                    tone="warm"
-                    tagText={dp.tag}
-                    linkLabel="原帖"
-                    compact
-                    hideTitle
-                    maxLines={orient === "portrait" ? 1 : isTallDesktop ? 3 : 2}
-                  />
-                </div>
-              ))}
+              {disPosts.map((dp, i) => {
+                const openDis = () =>
+                  dp.perspIdx !== null
+                    ? onOpenPerspectiveDetail("dissuade", dp.perspIdx)
+                    : onOpenCitation(dp.cite.id);
+                return (
+                  <div
+                    key={`dis-${dp.cite.id}-${i}`}
+                    className="click-row drill-post-wrap"
+                    role="button"
+                    tabIndex={0}
+                    style={{ minWidth: 0, maxWidth: "100%" }}
+                    onClick={openDis}
+                    onKeyDown={activateOnKey(openDis)}
+                  >
+                    <InlineZhihuPostCard
+                      citation={dp.cite}
+                      customQuote={dp.quote}
+                      tone="warm"
+                      tagText={dp.tag}
+                      linkLabel="原帖"
+                      compact={orient !== "portrait"}
+                      hideTitle
+                      maxLines={orient === "portrait" ? 2 : isTallDesktop ? 3 : 2}
+                      staggerIdx={i}
+                      batchSeq={pkBatchIdx}
+                    />
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -733,6 +788,9 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
                 display: "flex",
                 alignItems: "baseline",
                 justifyContent: "space-between",
+                gap: "6px",
+                flexWrap: "wrap",
+                minWidth: 0,
                 paddingBottom: "3px",
                 borderBottom: "1px solid var(--rule-soft)",
                 fontSize: "12.2px",
@@ -741,11 +799,11 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
                 flexShrink: 0
               }}
             >
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", minWidth: 0 }}>
                 <CheckTickIcon />
                 <span>{copy.ed03.sucHeading}</span>
               </span>
-              <span style={{ fontSize: "11.3px", fontWeight: 600, color: "var(--ink-muted)" }}>
+              <span style={{ fontSize: "11.3px", fontWeight: 600, color: "var(--ink-muted)", flexShrink: 0 }}>
                 再看怎么成 · {sucPosts.length}篇
               </span>
             </div>
@@ -753,44 +811,54 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
             <div
               style={{
                 flex: 1,
+                minWidth: 0,
+                maxWidth: "100%",
                 minHeight: 0,
                 display: "flex",
                 flexDirection: "column",
                 justifyContent:
                   orient !== "portrait" && sucPosts.length >= 4 ? "space-between" : "flex-start",
-                gap: orient === "portrait" ? "4px" : isShortDesktop ? "5px" : "7px",
-                paddingTop: orient === "portrait" ? "0" : "2px"
+                gap: orient === "portrait" ? "13px" : isShortDesktop ? "5px" : "7px",
+                paddingTop: "2px"
               }}
             >
-              {sucPosts.map((sp, i) => (
-                <div
-                  key={`suc-${sp.cite.id}-${i}`}
-                  style={{ cursor: "pointer", minWidth: 0 }}
-                  onClick={() =>
-                    sp.perspIdx !== null
-                      ? onOpenPerspectiveDetail("succeeded", sp.perspIdx)
-                      : onOpenCitation(sp.cite.id)
-                  }
-                >
-                  <InlineZhihuPostCard
-                    citation={sp.cite}
-                    customQuote={sp.quote}
-                    tone="sage"
-                    tagText={sp.tag}
-                    linkLabel="原帖"
-                    compact
-                    hideTitle
-                    maxLines={orient === "portrait" ? 1 : isTallDesktop ? 3 : 2}
-                  />
-                </div>
-              ))}
+              {sucPosts.map((sp, i) => {
+                const openSuc = () =>
+                  sp.perspIdx !== null
+                    ? onOpenPerspectiveDetail("succeeded", sp.perspIdx)
+                    : onOpenCitation(sp.cite.id);
+                return (
+                  <div
+                    key={`suc-${sp.cite.id}-${i}`}
+                    className="click-row drill-post-wrap"
+                    role="button"
+                    tabIndex={0}
+                    style={{ minWidth: 0, maxWidth: "100%" }}
+                    onClick={openSuc}
+                    onKeyDown={activateOnKey(openSuc)}
+                  >
+                    <InlineZhihuPostCard
+                      citation={sp.cite}
+                      customQuote={sp.quote}
+                      tone="sage"
+                      tagText={sp.tag}
+                      linkLabel="原帖"
+                      compact={orient !== "portrait"}
+                      hideTitle
+                      maxLines={orient === "portrait" ? 2 : isTallDesktop ? 3 : 2}
+                      staggerIdx={i}
+                      batchSeq={pkBatchIdx}
+                    />
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
       ) : (
         <div className="honest-empty-box" style={{ margin: "auto 0" }}>
           <HollowCinnabarSealSvg size={38} />
-          <div style={{ fontSize: "11.6px", lineHeight: 1.4 }}>
+          <div style={{ fontSize: "11.6px", lineHeight: 1.4, minWidth: 0 }}>
             <strong
               style={{
                 color: "var(--seal-red)",
@@ -814,6 +882,9 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
           justifyContent: "space-between",
           alignItems: "center",
           gap: "8px",
+          minWidth: 0,
+          maxWidth: "100%",
+          flexWrap: orient === "portrait" ? "wrap" : "nowrap",
           paddingTop: "5px",
           borderTop: "1px solid var(--rule-soft)",
           flexShrink: 0
@@ -821,9 +892,11 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
       >
         <span
           style={{
+            flex: "1 1 160px",
+            minWidth: 0,
             fontSize: "11.5px",
             color: "var(--ink-muted)",
-            whiteSpace: "nowrap",
+            whiteSpace: orient === "portrait" ? "normal" : "nowrap",
             overflow: "hidden",
             textOverflow: "ellipsis"
           }}
@@ -852,6 +925,8 @@ export const Edition03ChannelDebatePage: React.FC<Edition03ChannelDebatePageProp
       coldQuery={coldQuery}
       isSearching={isSearching}
       hasHistory={hasHistory}
+      brandLogo={brandLogo}
+      onOpenLogoPicker={onOpenLogoPicker}
       halfLeftLabel={`① 上半页 · ${copy.editionShortTabs["03"]}对比`}
       halfRightLabel="② 下半页 · 双栏知乎原话墙"
       leftPlate={leftPlate}
