@@ -2,12 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
+  CitationItem,
   IntentType,
   PerspectiveType,
   TopicCategory,
   TopicWorkspace
 } from "../数据类型/专刊契约.js";
-import { sanitizeTopicWorkspace } from "./确定性防幻觉校验器.js";
+import {
+  detectPromotionalSoftAd,
+  sanitizeTopicWorkspace
+} from "./确定性防幻觉校验器.js";
 
 export interface CuratedSeedSummary {
   editionNo: string;
@@ -96,6 +100,132 @@ function resolveSeedDirectory(): string {
   throw new Error(`未找到馆藏种子数据目录，已检查路径: ${candidates.join(" | ")}`);
 }
 
+/**
+ * 在不删除任何真实记录、不破坏既有 citationId 的前提下，
+ * 将命中培训机构/SEO 软文特征的原帖在前排展示位与引用队列中自然降权至后排。
+ */
+export function demotePromotionalCitationsInWorkspace(workspace: TopicWorkspace): TopicWorkspace {
+  const promoIds = new Set<string>();
+  const normalEntries: Array<[string, CitationItem]> = [];
+  const promoEntries: Array<[string, CitationItem]> = [];
+
+  for (const [cid, item] of Object.entries(workspace.citations || {})) {
+    const verdict = detectPromotionalSoftAd({
+      title: item.title,
+      excerpt: item.excerpt,
+      authorName: item.authorName,
+      authorBadge: item.authorBadge
+    });
+    if (verdict.isPromotional) {
+      promoIds.add(cid);
+      promoEntries.push([cid, item]);
+    } else {
+      normalEntries.push([cid, item]);
+    }
+  }
+
+  if (promoIds.size === 0) {
+    return workspace;
+  }
+
+  const stableDemoteIds = (ids: string[]): string[] => {
+    const nonPromo: string[] = [];
+    const promo: string[] = [];
+    for (const id of ids) {
+      if (promoIds.has(id)) promo.push(id);
+      else nonPromo.push(id);
+    }
+    return [...nonPromo, ...promo];
+  };
+
+  const stableDemoteByCid = <T extends { citationId: string }>(items: T[]): T[] => {
+    const nonPromo: T[] = [];
+    const promo: T[] = [];
+    for (const item of items) {
+      if (promoIds.has(item.citationId)) promo.push(item);
+      else nonPromo.push(item);
+    }
+    return [...nonPromo, ...promo];
+  };
+
+  const stableDemoteByCids = <T extends { citationIds: string[] }>(items: T[]): T[] => {
+    const nonPromo: T[] = [];
+    const promo: T[] = [];
+    for (const item of items) {
+      const reordered = { ...item, citationIds: stableDemoteIds(item.citationIds || []) };
+      const allPromo =
+        reordered.citationIds.length > 0 && reordered.citationIds.every((id) => promoIds.has(id));
+      if (allPromo) promo.push(reordered);
+      else nonPromo.push(reordered);
+    }
+    return [...nonPromo, ...promo];
+  };
+
+  // 重排 citations 对象插入顺序（保留全部原始 key 与 id 数值，仅令软文排在队列末尾）
+  const reorderedCitations: Record<string, CitationItem> = {};
+  for (const [cid, item] of normalEntries) {
+    reorderedCitations[cid] = item;
+  }
+  for (const [cid, item] of promoEntries) {
+    reorderedCitations[cid] = item;
+  }
+
+  return {
+    ...workspace,
+    understand: {
+      ...workspace.understand,
+      stageAssessment: {
+        ...workspace.understand.stageAssessment,
+        citationIds: stableDemoteIds(workspace.understand.stageAssessment.citationIds || [])
+      },
+      useCasesChart: {
+        ...workspace.understand.useCasesChart,
+        buckets: workspace.understand.useCasesChart.buckets.map((b) => ({
+          ...b,
+          citationIds: stableDemoteIds(b.citationIds || [])
+        }))
+      },
+      feedbackPanel: {
+        ...workspace.understand.feedbackPanel,
+        painPointsChart: {
+          ...workspace.understand.feedbackPanel.painPointsChart,
+          buckets: workspace.understand.feedbackPanel.painPointsChart.buckets.map((b) => ({
+            ...b,
+            citationIds: stableDemoteIds(b.citationIds || [])
+          }))
+        },
+        costAndDuration: {
+          ...workspace.understand.feedbackPanel.costAndDuration,
+          citationIds: stableDemoteIds(
+            workspace.understand.feedbackPanel.costAndDuration.citationIds || []
+          )
+        },
+        perspectives: {
+          dissuade: stableDemoteByCid(workspace.understand.feedbackPanel.perspectives.dissuade || []),
+          succeeded: stableDemoteByCid(
+            workspace.understand.feedbackPanel.perspectives.succeeded || []
+          )
+        }
+      }
+    },
+    enter: {
+      ...workspace.enter,
+      slangAndCases: {
+        ...workspace.enter.slangAndCases,
+        benchmarks: stableDemoteByCids(workspace.enter.slangAndCases.benchmarks || [])
+      },
+      directExits: {
+        ...workspace.enter.directExits,
+        learn: {
+          ...workspace.enter.directExits.learn,
+          zhihuPriority: stableDemoteByCid(workspace.enter.directExits.learn.zhihuPriority || [])
+        }
+      }
+    },
+    citations: reorderedCitations
+  };
+}
+
 let cachedSeeds: LoadedSeedRecord[] | null = null;
 let cachedMtimeSignature = "";
 
@@ -122,7 +252,18 @@ function ensureSeedsLoaded(): LoadedSeedRecord[] {
     }
     const rawText = fs.readFileSync(fullPath, "utf8");
     const parsed = JSON.parse(rawText) as TopicWorkspace;
-    const sanitized = sanitizeTopicWorkspace(parsed);
+    const withAiMeta: TopicWorkspace = {
+      ...parsed,
+      meta: {
+        ...parsed.meta,
+        aiRefinement: parsed.meta.aiRefinement ?? {
+          usedLlm: false,
+          model: "curated-verified-seed",
+          mode: "curated_seed"
+        }
+      }
+    };
+    const sanitized = demotePromotionalCitationsInWorkspace(sanitizeTopicWorkspace(withAiMeta));
     const citationCount = Object.keys(sanitized.citations).length;
 
     records.push({

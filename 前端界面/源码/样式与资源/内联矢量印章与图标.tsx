@@ -13,21 +13,6 @@ export const GlobalSvgDefsAndLinenOverlay: React.FC = () => (
       aria-hidden="true"
     >
       <defs>
-        <filter id="linen-fiber-filter" x="0%" y="0%" width="100%" height="100%">
-          <feTurbulence
-            type="fractalNoise"
-            baseFrequency="0.82"
-            numOctaves={3}
-            stitchTiles="stitch"
-            result="noise"
-          />
-          <feColorMatrix
-            type="matrix"
-            values="0.33 0.33 0.33 0 0  0.31 0.30 0.28 0 0  0.26 0.24 0.20 0 0  0 0 0 1 0"
-            in="noise"
-          />
-        </filter>
-
         <symbol id="svg-reg-mark" viewBox="0 0 14 14">
           <circle cx="7" cy="7" r="4.2" fill="none" stroke="#181614" strokeWidth="0.9" />
           <line x1="7" y1="0.5" x2="7" y2="13.5" stroke="#181614" strokeWidth="0.9" />
@@ -231,9 +216,7 @@ export const GlobalSvgDefsAndLinenOverlay: React.FC = () => (
       </defs>
     </svg>
 
-    <svg className="linen-grain-overlay" aria-hidden="true">
-      <rect width="100%" height="100%" filter="url(#linen-fiber-filter)" />
-    </svg>
+    <div className="linen-grain-overlay" aria-hidden="true" />
   </>
 );
 

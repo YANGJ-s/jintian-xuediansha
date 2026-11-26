@@ -9,9 +9,9 @@ export interface RealisticDeskPropsLayerProps {
   onHoverPropChange?: (hovering: boolean) => void;
 }
 
-const LAMP_OFF_SRC = "/配图/写实器物_绿罩台灯_关灯.png";
-const LAMP_ON_SRC = "/配图/写实器物_绿罩台灯_开灯.png";
-const PEN_SRC = "/配图/写实器物_黑金钢笔.png";
+const LAMP_OFF_SRC = "/配图/写实器物_绿罩台灯_关灯.webp";
+const LAMP_ON_SRC = "/配图/写实器物_绿罩台灯_开灯.webp";
+const PEN_SRC = "/配图/写实器物_黑金钢笔.webp";
 
 let sharedAudioCtx: AudioContext | null = null;
 
@@ -94,6 +94,7 @@ export const RealisticDeskPropsLayer: React.FC<RealisticDeskPropsLayerProps> = (
   onHoverPropChange
 }) => {
   const [lampLit, setLampLit] = useState<boolean>(false);
+  const [lampOnMounted, setLampOnMounted] = useState<boolean>(false);
   const [lampTugging, setLampTugging] = useState<boolean>(false);
   const [penSpinning, setPenSpinning] = useState<boolean>(false);
   const [viewportWideEnough, setViewportWideEnough] = useState<boolean>(() =>
@@ -132,6 +133,7 @@ export const RealisticDeskPropsLayer: React.FC<RealisticDeskPropsLayerProps> = (
   const handleToggleLamp = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation();
+      setLampOnMounted(true);
       const nextLit = !lampLit;
       setLampLit(nextLit);
       playRealisticPropAudio("lamp", nextLit);
@@ -164,11 +166,13 @@ export const RealisticDeskPropsLayer: React.FC<RealisticDeskPropsLayerProps> = (
 
   const isHiddenMode = orient === "portrait" || !viewportWideEnough || rollPickerActive || introPlaying;
 
+  if (isHiddenMode) {
+    return null;
+  }
+
   return (
     <div
-      className={`realistic-desk-props-stage${isHiddenMode ? " is-props-hidden" : ""}${
-        lampLit ? " is-lamp-on" : ""
-      }`}
+      className={`realistic-desk-props-stage${lampLit ? " is-lamp-on" : ""}`}
       id="realisticDeskPropsStage"
       data-lamp-lit={lampLit ? "1" : "0"}
       data-pen-spinning={penSpinning ? "1" : "0"}
@@ -177,7 +181,7 @@ export const RealisticDeskPropsLayer: React.FC<RealisticDeskPropsLayerProps> = (
       <div className="realistic-lamp-desk-glow" id="realisticLampDeskGlow" aria-hidden="true" />
       <div className="realistic-lamp-paper-wash" id="realisticLampPaperWash" aria-hidden="true" />
 
-      {/* 2. 左上角：4K 写实古董绿罩黄铜银行家台灯 */}
+      {/* 2. 左上角：写实古董绿罩黄铜银行家台灯 */}
       <button
         type="button"
         className={`realistic-prop-lamp-btn${lampLit ? " is-lit" : ""}${
@@ -187,8 +191,12 @@ export const RealisticDeskPropsLayer: React.FC<RealisticDeskPropsLayerProps> = (
         aria-pressed={lampLit}
         aria-label={lampLit ? "关闭左上角复古绿罩银行家台灯" : "点亮左上角复古绿罩银行家台灯"}
         title={lampLit ? "点击拉动珠链关灯" : "点击拉动珠链点亮暖光台灯"}
-        onMouseEnter={() => onHoverPropChange?.(true)}
+        onMouseEnter={() => {
+          setLampOnMounted(true);
+          onHoverPropChange?.(true);
+        }}
         onMouseLeave={() => onHoverPropChange?.(false)}
+        onFocus={() => setLampOnMounted(true)}
         onClick={handleToggleLamp}
       >
         <span className="realistic-lamp-cord-rig">
@@ -196,22 +204,28 @@ export const RealisticDeskPropsLayer: React.FC<RealisticDeskPropsLayerProps> = (
           <img
             src={LAMP_OFF_SRC}
             alt=""
+            width={480}
+            height={412}
             draggable={false}
             decoding="async"
             className="realistic-lamp-img is-off-base"
           />
-          {/* 开灯图层像素级对齐 0.38s 丝滑叠化 */}
-          <img
-            src={LAMP_ON_SRC}
-            alt=""
-            draggable={false}
-            decoding="async"
-            className="realistic-lamp-img is-on-overlay"
-          />
+          {/* 开灯图层按需延迟至 hover/focus 或开灯时才挂载加载（默认关灯态 0 请求） */}
+          {(lampOnMounted || lampLit) && (
+            <img
+              src={LAMP_ON_SRC}
+              alt=""
+              width={480}
+              height={412}
+              draggable={false}
+              decoding="async"
+              className="realistic-lamp-img is-on-overlay"
+            />
+          )}
         </span>
       </button>
 
-      {/* 3. 右下角：4K 写实黑金大班钢笔（双层真实接触阴影 + 点击腾空 360° 转笔花） */}
+      {/* 3. 右下角：写实黑金大班钢笔（双层真实接触阴影 + 点击腾空 360° 转笔花） */}
       <button
         type="button"
         className={`realistic-prop-pen-btn${penSpinning ? " is-spinning" : ""}`}
@@ -228,6 +242,8 @@ export const RealisticDeskPropsLayer: React.FC<RealisticDeskPropsLayerProps> = (
             <img
               src={PEN_SRC}
               alt=""
+              width={480}
+              height={359}
               draggable={false}
               decoding="async"
               className="realistic-pen-shadow-img"
@@ -238,6 +254,8 @@ export const RealisticDeskPropsLayer: React.FC<RealisticDeskPropsLayerProps> = (
             <img
               src={PEN_SRC}
               alt=""
+              width={480}
+              height={359}
               draggable={false}
               decoding="async"
               className="realistic-pen-img"

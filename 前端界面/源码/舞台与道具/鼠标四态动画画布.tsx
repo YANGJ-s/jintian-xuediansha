@@ -679,6 +679,9 @@ export const CursorFourModesCanvas: React.FC<CursorFourModesCanvasProps> = ({
       window.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("mouseleave", onMouseLeave);
+      const win = window as unknown as Record<string, unknown>;
+      delete win.__CURSOR_ANIM__;
+      delete win.__CURSOR_FX_DEBUG__;
     };
   }, []);
 

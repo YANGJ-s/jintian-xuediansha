@@ -4,6 +4,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 export interface PbrDeskStudioBundle {
   envRenderTarget: THREE.WebGLRenderTarget;
   deskMat: THREE.MeshPhysicalMaterial;
+  dispose: () => void;
 }
 
 /**
@@ -175,6 +176,13 @@ export function buildPbrDeskStudioAssets(
 
   return {
     envRenderTarget,
-    deskMat
+    deskMat,
+    dispose: () => {
+      walnutTex.map.dispose();
+      walnutTex.bumpMap.dispose();
+      walnutTex.roughnessMap.dispose();
+      deskMat.dispose();
+      envRenderTarget.dispose();
+    }
   };
 }

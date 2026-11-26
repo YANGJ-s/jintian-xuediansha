@@ -1,0 +1,32 @@
+# 密钥与本地环境文件（严禁打入镜像层）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.secret
+
+# 运行时本地缓存与发布产物
+.cache/
+后端服务/.cache/
+release/
+logs/
+*.log
+
+# 版本控制与系统文件
+.git/
+.gitignore
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# 依赖与本地编译产物（由多阶段构建在容器内全新生成）
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+coverage/
+*.tsbuildinfo

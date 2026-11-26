@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { REVISION as THREE_REVISION } from "three";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import ReactDOM from "react-dom";
 import type {
   AnimDirection,
   AuthMeResponse,
@@ -10,7 +10,6 @@ import type {
   SubSpreadType,
   TopicCategory
 } from "../数据类型/专刊契约";
-import { BrandLogoPickerModal } from "../样式与资源/品牌徽标库";
 import { GlobalSvgDefsAndLinenOverlay } from "../样式与资源/内联矢量印章与图标";
 import { DogEarCurlButtons, MarginFileTabs } from "./书口牛皮索引签与折角";
 import { BackClipAndDossierBag } from "./回形针回退与原声存根袋";
@@ -18,7 +17,12 @@ import { RealisticDeskPropsLayer } from "./写实桌面双器物层";
 import { MobileThumbDockAndSheet } from "./移动端工具抽屉与导航坞";
 import { CURSOR_MODE_LABELS, CursorFourModesCanvas } from "./鼠标四态动画画布";
 
+const THREE_REVISION = "160";
 export const THREE_ENGINE_VERSION = `r${THREE_REVISION}`;
+
+const LazyBrandLogoPickerModal = React.lazy(() =>
+  import("../样式与资源/品牌徽标选型看板").then((m) => ({ default: m.BrandLogoPickerModal }))
+);
 
 export interface WalnutDeskStageProps {
   orient: OrientMode;
@@ -52,6 +56,8 @@ export interface WalnutDeskStageProps {
   onFlipPrevNext: (delta: -1 | 1) => void;
   onToggleDossierRoom: () => void;
   onGoBack: () => void;
+  aiAskOpen: boolean;
+  onToggleAiAsk: () => void;
   deskRef: React.RefObject<HTMLDivElement>;
   scaleSlotRef: React.RefObject<HTMLDivElement>;
   tiltStageRef: React.RefObject<HTMLDivElement>;
@@ -93,6 +99,8 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
   onFlipPrevNext,
   onToggleDossierRoom,
   onGoBack,
+  aiAskOpen,
+  onToggleAiAsk,
   deskRef,
   scaleSlotRef,
   tiltStageRef,
@@ -103,10 +111,31 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
 }) => {
   const [cursorMenuOpen, setCursorMenuOpen] = useState(false);
   const [authMenuOpen, setAuthMenuOpen] = useState(false);
+  const [logoModalEverOpened, setLogoModalEverOpened] = useState(logoPickerOpen);
   const [narrowLabel, setNarrowLabel] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth <= 768 : false
   );
+
+  useEffect(() => {
+    if (logoPickerOpen && !logoModalEverOpened) {
+      setLogoModalEverOpened(true);
+    }
+  }, [logoPickerOpen, logoModalEverOpened]);
+
+  useEffect(() => {
+    if (!cursorMenuOpen && !authMenuOpen) return;
+    const onEscMenu = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setCursorMenuOpen(false);
+        setAuthMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onEscMenu, true);
+    return () => window.removeEventListener("keydown", onEscMenu, true);
+  }, [cursorMenuOpen, authMenuOpen]);
 
   const swipeStartRef = useRef<{
     x: number;
@@ -285,6 +314,10 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
         data-three-revision={THREE_ENGINE_VERSION}
       >
         {desk3DLayer}
+        <div className="walnut-desk-grain" aria-hidden="true" />
+        {typeof document !== "undefined"
+          ? ReactDOM.createPortal(<div className="darkroom-vignette-frame" aria-hidden="true" />, document.body)
+          : null}
 
         {/* 左上写实绿罩银行家台灯 + 右下写实黑金钢笔物理光影交互层 */}
         <RealisticDeskPropsLayer
@@ -411,6 +444,8 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
                     onToggleRollPicker={onToggleRollPicker}
                     onReplayIntro={onReplayIntro}
                     onToggleOrient={onToggleOrient}
+                    aiAskOpen={aiAskOpen}
+                    onToggleAiAsk={onToggleAiAsk}
                   />
                 )}
               </article>
@@ -541,6 +576,24 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
         </div>
 
         <span className="brass-plate-sep cursor-switcher-sep" aria-hidden="true" />
+
+        {/* 报角批注签 · 问总编（知乎直答 AI 追问） */}
+        <button
+          type="button"
+          className={`brass-plate-btn is-ai-ask${aiAskOpen ? " is-active" : ""}`}
+          id="btnBrassAiAsk"
+          title="打开报角批注签 · 结合当前课题与五维条件向知乎直答 AI 追问"
+          onClick={() => {
+            setCursorMenuOpen(false);
+            setAuthMenuOpen(false);
+            onToggleAiAsk();
+          }}
+        >
+          <span className="brass-ai-dot" aria-hidden="true" />
+          <span>{narrowLabel ? "问总编" : "问总编 · AI"}</span>
+        </button>
+
+        <span className="brass-plate-sep" aria-hidden="true" />
 
         {/* 桌面选卷 */}
         <button
@@ -742,13 +795,17 @@ export const WalnutDeskStage: React.FC<WalnutDeskStageProps> = ({
         </svg>
       </aside>
 
-      {/* 品牌徽标 5 款实机选型对比看板 */}
-      <BrandLogoPickerModal
-        open={logoPickerOpen}
-        activeLogo={brandLogo}
-        onSelectLogo={onSelectBrandLogo}
-        onClose={onCloseLogoPicker}
-      />
+      {/* 品牌徽标 5 款实机选型对比看板（按需懒加载独立分包） */}
+      {(logoPickerOpen || logoModalEverOpened) && (
+        <Suspense fallback={null}>
+          <LazyBrandLogoPickerModal
+            open={logoPickerOpen}
+            activeLogo={brandLogo}
+            onSelectLogo={onSelectBrandLogo}
+            onClose={onCloseLogoPicker}
+          />
+        </Suspense>
+      )}
 
       {/* 四态鼠标粒子与双层游标画布 */}
       <CursorFourModesCanvas

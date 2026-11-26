@@ -4,8 +4,10 @@ import type {
   BroadsheetRouteState,
   CitationItem,
   EditionCode,
+  HotTopicItem,
   OrientMode,
   PresetTopicKey,
+  RecentTopicRecord,
   TopicWorkspace
 } from "../数据类型/专刊契约";
 import { BrandLogoSvg, DEFAULT_BRAND_LOGO } from "../样式与资源/品牌徽标库";
@@ -24,6 +26,11 @@ import {
   stripExampleTag
 } from "../状态管理/本地定制与计量引擎";
 import type { CopperplateArtInfo } from "../状态管理/专刊数据适配器";
+import {
+  getAiRefinementBadge,
+  normalizeLocalImageSrc,
+  trackMetricEvent
+} from "../状态管理/专刊数据适配器";
 import { getCategoryUiCopy, resolveTopicCategory } from "../状态管理/课题分类文案字典";
 
 /**
@@ -158,6 +165,7 @@ export const BatchSwitchBtn: React.FC<{
       onClick={(e) => {
         e.stopPropagation();
         setSpinTurn((t) => t + 1);
+        trackMetricEvent("batch_rotate");
         onSwitch();
       }}
       title="无刷新切换浏览下一组真实知乎回答"
@@ -281,7 +289,10 @@ export const InlineZhihuPostCard: React.FC<InlineZhihuPostCardProps> = ({
               href={citation.url}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                trackMetricEvent("source_click");
+              }}
               title={cleanTitle}
             >
               · {conciseClause(cleanTitle, 24)}
@@ -293,7 +304,10 @@ export const InlineZhihuPostCard: React.FC<InlineZhihuPostCardProps> = ({
           href={citation.url}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            trackMetricEvent("source_click");
+          }}
         >
           <span>{linkLabel}</span>
           <ExtLinkIcon />
@@ -400,13 +414,17 @@ export const CopperplateEngravingFigure: React.FC<{
   className?: string;
   style?: React.CSSProperties;
 }> = ({ art, hideCaption = false, customCaption, className, style }) => {
+  const safeSrc = normalizeLocalImageSrc(art.src);
   return (
     <figure className={`engraving-figure${className ? ` ${className}` : ""}`} style={style}>
       <div className="engraving-frame">
         <img
           className="engraving-img"
-          src={art.src}
+          src={safeSrc}
           alt={art.alt}
+          width={720}
+          height={538}
+          decoding="async"
           style={{ objectPosition: art.pos || "center center" }}
         />
       </div>
@@ -435,6 +453,9 @@ export interface CaseSearchHeaderBlockProps {
   coldQuery: string;
   isSearching?: boolean;
   isDrawer?: boolean;
+  recentTopics?: RecentTopicRecord[];
+  hotTopics?: HotTopicItem[];
+  onCancelSearch?: () => void;
   onSubmitQuery: (query: string) => void;
   onSelectPresetTopic: (key: PresetTopicKey, customQuery?: string) => void;
   onOpenNewsstand: () => void;
@@ -446,6 +467,9 @@ export const CaseSearchHeaderBlock: React.FC<CaseSearchHeaderBlockProps> = ({
   coldQuery,
   isSearching = false,
   isDrawer = false,
+  recentTopics = [],
+  hotTopics = [],
+  onCancelSearch,
   onSubmitQuery,
   onSelectPresetTopic,
   onOpenNewsstand,
@@ -486,6 +510,15 @@ export const CaseSearchHeaderBlock: React.FC<CaseSearchHeaderBlockProps> = ({
           <span className="search-live-status" role="status" aria-live="polite">
             <span className="search-live-pulse" aria-hidden="true" />
             <span>正在翻检知乎高赞真帖并提炼上手脉络，稍候片刻…</span>
+            {onCancelSearch && (
+              <button
+                type="button"
+                className="search-cancel-inline-btn"
+                onClick={onCancelSearch}
+              >
+                取消
+              </button>
+            )}
           </span>
         ) : (
           <div className="hot-pills-wrap" style={{ gap: "5px" }}>
@@ -539,6 +572,48 @@ export const CaseSearchHeaderBlock: React.FC<CaseSearchHeaderBlockProps> = ({
           </button>
         )}
       </div>
+
+      {isDrawer && !isSearching && (recentTopics.length > 0 || hotTopics.length > 0) && (
+        <div className="drawer-discover-strip">
+          {recentTopics.length > 0 && (
+            <div className="drawer-discover-group">
+              <span className="drawer-discover-label">最近翻阅：</span>
+              {recentTopics.slice(0, 3).map((rec) => (
+                <button
+                  key={`${rec.topicId}-${rec.query}`}
+                  type="button"
+                  className="topic-chip-btn"
+                  onClick={() => {
+                    if (rec.topicKey !== "cold") {
+                      onSelectPresetTopic(rec.topicKey);
+                    } else {
+                      onSubmitQuery(rec.query);
+                    }
+                  }}
+                >
+                  {conciseClause(rec.query, 8)}
+                </button>
+              ))}
+            </div>
+          )}
+          {hotTopics.length > 0 && (
+            <div className="drawer-discover-group">
+              <span className="drawer-discover-label is-hot">今日知乎热议：</span>
+              {hotTopics.slice(0, 4).map((hot, idx) => (
+                <button
+                  key={`${hot.searchQuery}-${idx}`}
+                  type="button"
+                  className="topic-chip-btn is-hot-chip"
+                  title={hot.summary || hot.title}
+                  onClick={() => onSubmitQuery(hot.searchQuery)}
+                >
+                  {conciseClause(hot.searchQuery, 9)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -776,6 +851,7 @@ export const AnswerListBox: React.FC<AnswerListBoxProps> = ({
                       href={c.url}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={() => trackMetricEvent("source_click")}
                     >
                       <span>看知乎原帖</span>
                       <ExtLinkIcon />
@@ -786,6 +862,7 @@ export const AnswerListBox: React.FC<AnswerListBoxProps> = ({
                     href={c.url}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => trackMetricEvent("source_click")}
                     style={{
                       fontWeight: 800,
                       fontSize: isUltraDense ? "11.9px" : isDense ? "12.2px" : "12.8px",
@@ -874,6 +951,10 @@ export interface DualPlateSpreadProps {
   topicKey: PresetTopicKey;
   coldQuery: string;
   isSearching?: boolean;
+  workspaceReady?: boolean;
+  recentTopics?: RecentTopicRecord[];
+  hotTopics?: HotTopicItem[];
+  onCancelSearch?: () => void;
   hasHistory: boolean;
   brandLogo?: BrandLogoKey;
   onOpenLogoPicker?: () => void;
@@ -900,6 +981,10 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
   topicKey,
   coldQuery,
   isSearching = false,
+  workspaceReady = true,
+  recentTopics = [],
+  hotTopics = [],
+  onCancelSearch,
   hasHistory,
   brandLogo,
   onOpenLogoPicker,
@@ -925,6 +1010,7 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
 
   const category = resolveTopicCategory(workspace);
   const copy = getCategoryUiCopy(category, workspace.meta.query);
+  const aiBadge = getAiRefinementBadge(workspace.meta);
 
   const half = route.portraitHalf || "left";
   const isInner = Boolean(route.subType) || route.edition !== "00";
@@ -933,6 +1019,36 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
   const edTitle = copy.editionFullNames[route.edition] || "00 总览";
   const cleanQuery = stripExampleTag(workspace.meta.query);
   const activeLogoKey = brandLogo || DEFAULT_BRAND_LOGO;
+
+  // 响应全局 `/` 快捷键唤出内页搜索抽屉并聚焦
+  useEffect(() => {
+    if (!isInner) return;
+    const onOpenSearch = () => {
+      setInlineSearchOpen(true);
+      requestAnimationFrame(() => {
+        const input = document.querySelector<HTMLInputElement>(
+          ".inline-search-drawer.is-open .clean-search-input, .portrait-search-drawer.is-open .clean-search-input"
+        );
+        input?.focus();
+      });
+    };
+    window.addEventListener("broadsheet:open-inline-search", onOpenSearch);
+    return () => window.removeEventListener("broadsheet:open-inline-search", onOpenSearch);
+  }, [isInner]);
+
+  // Esc 优先关闭内页搜索抽屉
+  useEffect(() => {
+    if (!inlineSearchOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setInlineSearchOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onEsc, true);
+    return () => window.removeEventListener("keydown", onEsc, true);
+  }, [inlineSearchOpen]);
 
   // 切换版次、核验子页、05子Tab或课题时自动归零回顶并收起搜索抽屉
   useEffect(() => {
@@ -1013,8 +1129,18 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
               <span className="num-tab" style={{ fontWeight: 700, color: "var(--ink)" }}>
                 {isSearching
                   ? "正在翻检知乎真帖…"
-                  : `共 ${workspace.meta.sampleSize} 篇知乎真帖`}
+                  : !workspaceReady
+                    ? "装载知乎真帖中…"
+                    : `共 ${workspace.meta.sampleSize} 篇知乎真帖`}
               </span>
+              {workspaceReady && !isSearching && (
+                <span
+                  className={`ai-refinement-micro-badge is-${aiBadge.tone}`}
+                  title={aiBadge.title}
+                >
+                  {aiBadge.label}
+                </span>
+              )}
             </div>
 
             <div className="running-actions-right">
@@ -1048,6 +1174,9 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
                   coldQuery={coldQuery}
                   isSearching={isSearching}
                   isDrawer
+                  recentTopics={recentTopics}
+                  hotTopics={hotTopics}
+                  onCancelSearch={onCancelSearch}
                   onSubmitQuery={(q) => {
                     setInlineSearchOpen(false);
                     onSubmitSearchQuery(q);
@@ -1120,7 +1249,11 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
                 </>
               ) : (
                 <span className="num-tab portrait-sample-pill">
-                  {isSearching ? "翻检中…" : `${workspace.meta.sampleSize} 篇真帖`}
+                  {isSearching
+                    ? "翻检中…"
+                    : !workspaceReady
+                      ? "装载中…"
+                      : `${workspace.meta.sampleSize} 篇真帖`}
                 </span>
               )}
             </div>
@@ -1162,6 +1295,9 @@ export const DualPlateSpread: React.FC<DualPlateSpreadProps> = ({
                   coldQuery={coldQuery}
                   isSearching={isSearching}
                   isDrawer
+                  recentTopics={recentTopics}
+                  hotTopics={hotTopics}
+                  onCancelSearch={onCancelSearch}
                   onSubmitQuery={(q) => {
                     setInlineSearchOpen(false);
                     onSubmitSearchQuery(q);

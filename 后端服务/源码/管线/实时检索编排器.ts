@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +16,7 @@ import type {
   DomesticToolItem,
   KnowledgeNodeItem,
   QuestionAnswerSummaryItem,
+  QuestionRecommendationItem,
   SlangItem,
   StancePerspectiveItem,
   TimelineMilestone,
@@ -24,10 +26,12 @@ import type {
 } from "../数据类型/专刊契约.js";
 import {
   buildSafeZhihuSearchUrl,
+  detectPromotionalSoftAd,
   sanitizeTopicWorkspace
 } from "./确定性防幻觉校验器.js";
 import {
   type CuratedSeedSummary,
+  demotePromotionalCitationsInWorkspace,
   resolveCuratedSeed
 } from "./馆藏种子加载器.js";
 
@@ -44,12 +48,43 @@ interface LiveCacheFilePayload {
   entries: Record<string, CachedLiveRecord>;
 }
 
+interface PreheatedBaselineTopicEntry {
+  canonicalKey: string;
+  aliases: string[];
+  rawQuery: string;
+  cachedAt: string;
+  workspace: TopicWorkspace;
+}
+
+interface PreheatedBaselinePayload {
+  version: number;
+  updatedAt: string;
+  topics: Record<string, PreheatedBaselineTopicEntry>;
+}
+
+export class RateLimitRejectedError extends Error {
+  public readonly retryAfterSeconds: number;
+
+  constructor(message: string, retryAfterSeconds = 10) {
+    super(message);
+    this.name = "RateLimitRejectedError";
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 export interface ResolveOrchestratorInput {
   topicId?: string;
   query?: string;
   preferLiveSearch?: boolean;
   llmConfigOverride?: Partial<AppEnvConfig>;
   dataCacheDir?: string;
+  clientIp?: string;
+  /** 仅在真正穿透触发上游知乎实时检索前执行的限流核验回调 */
+  beforeLiveSearch?: () => {
+    allowed: boolean;
+    reason?: string;
+    retryAfterSeconds?: number;
+  };
 }
 
 export interface ResolveOrchestratorResult {
@@ -59,17 +94,61 @@ export interface ResolveOrchestratorResult {
 }
 
 const COLD_DEMO_QUERIES = new Set(["水下考古摄影"]);
+const MEMORY_LRU_MAX_ENTRIES = 100;
+const MEMORY_LRU_TTL_MS = 24 * 60 * 60 * 1000;
 
-function resolveCacheFilePath(customCacheDir?: string): string {
+/**
+ * 动态获取东八区（Asia/Shanghai）当天日期（YYYY-MM-DD）
+ */
+export function getShanghaiTodayDate(now = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(now);
+  } catch {
+    const shanghaiMs = now.getTime() + 8 * 60 * 60 * 1000;
+    return new Date(shanghaiMs).toISOString().slice(0, 10);
+  }
+}
+
+function formatUnixSecondsToShanghaiDate(unixSeconds?: number): string {
+  if (!unixSeconds || !Number.isFinite(unixSeconds) || unixSeconds <= 0) {
+    return "";
+  }
+  const ms = unixSeconds > 1e12 ? unixSeconds : unixSeconds * 1000;
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) {
+    return "";
+  }
+  return getShanghaiTodayDate(d);
+}
+
+function resolveCacheDirPath(customCacheDir?: string): string {
   const configuredDir = (customCacheDir ?? process.env.DATA_CACHE_DIR ?? "").trim();
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  // 默认落盘在 后端服务/.cache/实时检索缓存.json；若配置了 DATA_CACHE_DIR 则统一使用该持久卷目录
   const backendRoot = path.resolve(currentDir, "../..");
-  const cacheDir = configuredDir ? path.resolve(configuredDir) : path.join(backendRoot, ".cache");
-  if (!fs.existsSync(cacheDir)) {
-    fs.mkdirSync(cacheDir, { recursive: true });
+  return configuredDir ? path.resolve(configuredDir) : path.join(backendRoot, ".cache");
+}
+
+function resolveCacheFilePath(customCacheDir?: string): string {
+  return path.join(resolveCacheDirPath(customCacheDir), "实时检索缓存.json");
+}
+
+function resolvePreheatedBaselineFilePath(): string | null {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(currentDir, "../种子数据/预热实搜基线.json"),
+    path.resolve(currentDir, "../../源码/种子数据/预热实搜基线.json")
+  ];
+  for (const fp of candidates) {
+    if (fs.existsSync(fp)) {
+      return fp;
+    }
   }
-  return path.join(cacheDir, "实时检索缓存.json");
+  return null;
 }
 
 export function normalizeLiveQueryKey(rawQuery: string): string {
@@ -85,73 +164,430 @@ export function normalizeLiveQueryKey(rawQuery: string): string {
   return stripped || base;
 }
 
-function readLiveCacheMap(customCacheDir?: string): LiveCacheFilePayload {
-  const filePath = resolveCacheFilePath(customCacheDir);
-  if (!fs.existsSync(filePath)) {
-    return { version: 1, updatedAt: new Date().toISOString(), entries: {} };
+function collectSynonymKeys(rawQuery: string): string[] {
+  const keys = new Set<string>();
+  const exactKey = rawQuery.trim().toLowerCase().replace(/\s+/g, "");
+  const normKey = normalizeLiveQueryKey(rawQuery);
+  if (normKey) keys.add(normKey);
+  if (exactKey) keys.add(exactKey);
+
+  if (normKey === "笛子" || normKey === "竹笛") {
+    keys.add("笛子");
+    keys.add("竹笛");
+  }
+  const latinSkillAlias = normKey.replace(/^学(?=[a-z0-9+#]{2,})/i, "");
+  if (latinSkillAlias && latinSkillAlias !== normKey) {
+    keys.add(latinSkillAlias);
+  } else if (/^[a-z0-9+#]{2,}$/i.test(normKey)) {
+    keys.add(`学${normKey}`);
+  }
+  return Array.from(keys);
+}
+
+/* ============================================================================
+ * 进程级写透内存 LRU 缓存（上限 100 条 + 24h TTL + 同义词指针映射）
+ * + 磁盘缓存快照（mtime 守卫免重复阻塞读盘）
+ * + 随仓「预热实搜基线.json」懒加载
+ * + Singleflight 并发同词请求合并
+ * ============================================================================ */
+
+interface MemoryLruSlot {
+  canonicalKey: string;
+  record: CachedLiveRecord;
+  expiresAt: number;
+  aliases: string[];
+}
+
+class MemoryWorkspaceLruCache {
+  private readonly maxEntries: number;
+  private readonly ttlMs: number;
+  private readonly store = new Map<string, MemoryLruSlot>();
+  private readonly aliasPointer = new Map<string, string>();
+
+  constructor(maxEntries = MEMORY_LRU_MAX_ENTRIES, ttlMs = MEMORY_LRU_TTL_MS) {
+    this.maxEntries = maxEntries;
+    this.ttlMs = ttlMs;
+  }
+
+  public get(scopeKey: string, queryAliases: string[], nowMs = Date.now()): CachedLiveRecord | null {
+    for (const alias of queryAliases) {
+      const pointerKey = `${scopeKey}::${alias}`;
+      const canonical = this.aliasPointer.get(pointerKey);
+      if (!canonical) continue;
+      const slot = this.store.get(canonical);
+      if (!slot) {
+        this.aliasPointer.delete(pointerKey);
+        continue;
+      }
+      if (nowMs >= slot.expiresAt) {
+        this.deleteSlot(canonical);
+        continue;
+      }
+      // LRU 命中提权至队尾
+      this.store.delete(canonical);
+      this.store.set(canonical, slot);
+      return slot.record;
+    }
+    return null;
+  }
+
+  public set(
+    scopeKey: string,
+    canonicalNormKey: string,
+    aliases: string[],
+    record: CachedLiveRecord,
+    nowMs = Date.now()
+  ): void {
+    const canonical = `${scopeKey}::${canonicalNormKey}`;
+    if (this.store.has(canonical)) {
+      this.deleteSlot(canonical);
+    }
+
+    const fullAliases = Array.from(new Set([canonicalNormKey, ...aliases].filter(Boolean)));
+    const slot: MemoryLruSlot = {
+      canonicalKey: canonical,
+      record,
+      expiresAt: nowMs + this.ttlMs,
+      aliases: fullAliases
+    };
+    this.store.set(canonical, slot);
+    for (const alias of fullAliases) {
+      this.aliasPointer.set(`${scopeKey}::${alias}`, canonical);
+    }
+
+    while (this.store.size > this.maxEntries) {
+      const oldestKey = this.store.keys().next().value;
+      if (!oldestKey) break;
+      this.deleteSlot(oldestKey);
+    }
+  }
+
+  private deleteSlot(canonical: string): void {
+    const existing = this.store.get(canonical);
+    if (!existing) return;
+    this.store.delete(canonical);
+    const scopePrefix = canonical.slice(0, canonical.indexOf("::"));
+    for (const alias of existing.aliases) {
+      const pk = `${scopePrefix}::${alias}`;
+      if (this.aliasPointer.get(pk) === canonical) {
+        this.aliasPointer.delete(pk);
+      }
+    }
+  }
+
+  public clear(): void {
+    this.store.clear();
+    this.aliasPointer.clear();
+  }
+}
+
+const memoryWorkspaceCache = new MemoryWorkspaceLruCache();
+const inFlightResolveMap = new Map<string, Promise<ResolveOrchestratorResult>>();
+
+interface DiskCacheMemo {
+  signature: string;
+  payload: LiveCacheFilePayload;
+}
+const diskCacheMemoByFile = new Map<string, DiskCacheMemo>();
+let lastKnownCacheWritable: boolean | null = null;
+
+interface PreheatedLoadedCache {
+  signature: string;
+  topicsCount: number;
+  byAlias: Map<string, PreheatedBaselineTopicEntry>;
+}
+let preheatedMemo: PreheatedLoadedCache | null = null;
+
+export function clearMemoryWorkspaceCache(): void {
+  memoryWorkspaceCache.clear();
+  diskCacheMemoByFile.clear();
+  preheatedMemo = null;
+}
+
+/**
+ * 探测缓存目录是否可写（用于 /api/health 深度自检；不会残留临时文件）
+ */
+export function checkCacheDirWritable(customCacheDir?: string): boolean {
+  const dir = resolveCacheDirPath(customCacheDir);
+  const probeFile = path.join(
+    dir,
+    `.writable-probe.${process.pid}.${crypto.randomBytes(4).toString("hex")}`
+  );
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(probeFile, "1", "utf8");
+    fs.unlinkSync(probeFile);
+    lastKnownCacheWritable = true;
+    return true;
+  } catch {
+    try {
+      if (fs.existsSync(probeFile)) fs.unlinkSync(probeFile);
+    } catch {
+      // 忽略清理异常
+    }
+    lastKnownCacheWritable = false;
+    return false;
+  }
+}
+
+export function getLastKnownCacheWritable(customCacheDir?: string): boolean {
+  if (lastKnownCacheWritable === null) {
+    return checkCacheDirWritable(customCacheDir);
+  }
+  return lastKnownCacheWritable;
+}
+
+function loadPreheatedBaseline(): PreheatedLoadedCache {
+  const fp = resolvePreheatedBaselineFilePath();
+  if (!fp) {
+    return { signature: "none", topicsCount: 0, byAlias: new Map() };
   }
   try {
+    const stat = fs.statSync(fp);
+    const sig = `${fp}:${stat.mtimeMs}:${stat.size}`;
+    if (preheatedMemo && preheatedMemo.signature === sig) {
+      return preheatedMemo;
+    }
+    const raw = fs.readFileSync(fp, "utf8");
+    const parsed = JSON.parse(raw) as PreheatedBaselinePayload;
+    const byAlias = new Map<string, PreheatedBaselineTopicEntry>();
+    let topicsCount = 0;
+
+    if (parsed && typeof parsed === "object" && parsed.topics && typeof parsed.topics === "object") {
+      for (const [topicKey, entry] of Object.entries(parsed.topics)) {
+        if (!entry || !entry.workspace) continue;
+        topicsCount += 1;
+        const aliases = Array.from(
+          new Set([
+            topicKey,
+            entry.canonicalKey,
+            ...(entry.aliases || []),
+            ...collectSynonymKeys(entry.rawQuery || topicKey)
+          ])
+        )
+          .map((a) => a.trim().toLowerCase())
+          .filter(Boolean);
+        for (const alias of aliases) {
+          byAlias.set(alias, entry);
+        }
+      }
+    }
+
+    preheatedMemo = { signature: sig, topicsCount, byAlias };
+    return preheatedMemo;
+  } catch (err) {
+    console.warn(
+      "[今天学点啥·预热基线] 读取 预热实搜基线.json 失败:",
+      err instanceof Error ? err.message : err
+    );
+    return { signature: "error", topicsCount: 0, byAlias: new Map() };
+  }
+}
+
+export function getPreheatedTopicsCount(): number {
+  return loadPreheatedBaseline().topicsCount;
+}
+
+function readDiskLiveCacheMap(customCacheDir?: string): LiveCacheFilePayload {
+  const filePath = resolveCacheFilePath(customCacheDir);
+  try {
+    if (!fs.existsSync(filePath)) {
+      return { version: 1, updatedAt: new Date().toISOString(), entries: {} };
+    }
+    const stat = fs.statSync(filePath);
+    const sig = `${stat.mtimeMs}:${stat.size}`;
+    const memo = diskCacheMemoByFile.get(filePath);
+    if (memo && memo.signature === sig) {
+      return memo.payload;
+    }
     const raw = fs.readFileSync(filePath, "utf8");
     const parsed = JSON.parse(raw) as LiveCacheFilePayload;
     if (parsed && typeof parsed === "object" && parsed.entries) {
+      diskCacheMemoByFile.set(filePath, { signature: sig, payload: parsed });
       return parsed;
     }
   } catch {
-    // 损坏时安全重置为空缓存对象
+    // 损坏或无权限读时安全重置为空缓存对象
   }
   return { version: 1, updatedAt: new Date().toISOString(), entries: {} };
 }
 
+/**
+ * 写透内存 LRU 缓存 + 带随机后缀的原子落盘；
+ * 遇到只读文件系统（如 AiWorks EROFS）自动降级为纯内存缓存并打 warn，绝不丢弃实时拉取结果！
+ */
 function writeLiveCacheEntry(
   rawQuery: string,
   workspace: TopicWorkspace,
   customCacheDir?: string
 ): void {
-  const filePath = resolveCacheFilePath(customCacheDir);
-  const payload = readLiveCacheMap(customCacheDir);
+  const scopeKey = resolveCacheDirPath(customCacheDir);
   const normKey = normalizeLiveQueryKey(rawQuery);
-  const exactKey = rawQuery.trim().toLowerCase().replace(/\s+/g, "");
+  const synonymKeys = collectSynonymKeys(rawQuery);
 
   const record: CachedLiveRecord = {
     normalizedKey: normKey,
     rawQuery: rawQuery.trim(),
     cachedAt: new Date().toISOString(),
-    workspace
+    workspace: structuredClone(workspace)
   };
 
-  payload.entries[normKey] = record;
-  if (exactKey && exactKey !== normKey) {
-    payload.entries[exactKey] = record;
-  }
-  // 竹笛/笛子、学Python/Python 等高频同义检索词共享同一份真实检索缓存，避免重复消耗搜索配额
-  if (normKey === "笛子" || normKey === "竹笛") {
-    payload.entries["笛子"] = record;
-    payload.entries["竹笛"] = record;
-  }
-  const latinSkillAlias = normKey.replace(/^学(?=[a-z0-9+#]{2,})/i, "");
-  if (latinSkillAlias && latinSkillAlias !== normKey) {
-    payload.entries[latinSkillAlias] = record;
-  } else if (/^[a-z0-9+#]{2,}$/i.test(normKey)) {
-    payload.entries[`学${normKey}`] = record;
-  }
+  // 先写透内存 LRU，确保即便磁盘只读也能秒回命中
+  memoryWorkspaceCache.set(scopeKey, normKey, synonymKeys, record);
 
-  payload.updatedAt = new Date().toISOString();
-  fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), "utf8");
+  const filePath = resolveCacheFilePath(customCacheDir);
+  const tempFile = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  try {
+    const cacheDir = path.dirname(filePath);
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const payload = readDiskLiveCacheMap(customCacheDir);
+    const nextEntries: Record<string, CachedLiveRecord> = { ...payload.entries };
+    for (const k of synonymKeys) {
+      nextEntries[k] = record;
+    }
+    const nextPayload: LiveCacheFilePayload = {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      entries: nextEntries
+    };
+    const serialized = JSON.stringify(nextPayload, null, 2);
+    fs.writeFileSync(tempFile, serialized, "utf8");
+    try {
+      fs.renameSync(tempFile, filePath);
+    } catch {
+      fs.writeFileSync(filePath, serialized, "utf8");
+      try {
+        fs.unlinkSync(tempFile);
+      } catch {
+        // 忽略临时文件清理异常
+      }
+    }
+    const stat = fs.statSync(filePath);
+    diskCacheMemoByFile.set(filePath, {
+      signature: `${stat.mtimeMs}:${stat.size}`,
+      payload: nextPayload
+    });
+    lastKnownCacheWritable = true;
+  } catch (err) {
+    lastKnownCacheWritable = false;
+    try {
+      if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+    } catch {
+      // 忽略清理异常
+    }
+    console.warn(
+      "[今天学点啥·实时缓存] 磁盘缓存不可写（可能为只读文件系统 EROFS），已自动降级为内存 LRU 缓存:",
+      err instanceof Error ? err.message : err
+    );
+  }
 }
 
-function findCachedWorkspace(rawQuery: string, customCacheDir?: string): TopicWorkspace | null {
-  const payload = readLiveCacheMap(customCacheDir);
-  const exactKey = rawQuery.trim().toLowerCase().replace(/\s+/g, "");
-  const normKey = normalizeLiveQueryKey(rawQuery);
-
-  const hit = payload.entries[exactKey] || payload.entries[normKey];
-  if (!hit || !hit.workspace) {
-    return null;
+function hydrateCachedWorkspace(rawQuery: string, sourceWorkspace: TopicWorkspace): TopicWorkspace {
+  const cloned = structuredClone(sourceWorkspace);
+  if (rawQuery.trim()) {
+    cloned.meta.query = rawQuery.trim();
   }
-  const cloned = structuredClone(hit.workspace);
-  // 保持用户当前搜索词展示自然
-  cloned.meta.query = rawQuery.trim();
-  return sanitizeTopicWorkspace(cloned);
+  return demotePromotionalCitationsInWorkspace(sanitizeTopicWorkspace(cloned));
+}
+
+function findWorkspaceFromCacheOrPreheated(
+  rawQuery: string,
+  customCacheDir?: string
+): { workspace: TopicWorkspace; layer: "memory_lru" | "disk_cache" | "preheated_baseline" } | null {
+  const scopeKey = resolveCacheDirPath(customCacheDir);
+  const aliases = collectSynonymKeys(rawQuery);
+  if (aliases.length === 0) return null;
+
+  // ② 进程内存 LRU 缓存
+  const memHit = memoryWorkspaceCache.get(scopeKey, aliases);
+  if (memHit?.workspace) {
+    return {
+      workspace: hydrateCachedWorkspace(rawQuery, memHit.workspace),
+      layer: "memory_lru"
+    };
+  }
+
+  // ③ 磁盘 .cache / DATA_CACHE_DIR 缓存（命中后回填内存 LRU）
+  const diskPayload = readDiskLiveCacheMap(customCacheDir);
+  for (const key of aliases) {
+    const diskHit = diskPayload.entries[key];
+    if (diskHit?.workspace) {
+      memoryWorkspaceCache.set(scopeKey, diskHit.normalizedKey || aliases[0], aliases, diskHit);
+      return {
+        workspace: hydrateCachedWorkspace(rawQuery, diskHit.workspace),
+        layer: "disk_cache"
+      };
+    }
+  }
+
+  // ④ 随仓 预热实搜基线.json（标记 aiRefinement.mode = "preheated_live" 并回填内存 LRU）
+  const preheated = loadPreheatedBaseline();
+  for (const key of aliases) {
+    const preHit = preheated.byAlias.get(key.toLowerCase());
+    if (preHit?.workspace) {
+      const tagged = structuredClone(preHit.workspace);
+      tagged.meta.aiRefinement = {
+        usedLlm: false,
+        model: "preheated-live-baseline",
+        mode: "preheated_live"
+      };
+      const record: CachedLiveRecord = {
+        normalizedKey: preHit.canonicalKey,
+        rawQuery: preHit.rawQuery,
+        cachedAt: preHit.cachedAt,
+        workspace: tagged
+      };
+      memoryWorkspaceCache.set(
+        scopeKey,
+        preHit.canonicalKey,
+        Array.from(new Set([...preHit.aliases, ...aliases])),
+        record
+      );
+      return {
+        workspace: hydrateCachedWorkspace(rawQuery, tagged),
+        layer: "preheated_baseline"
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * 供 POST /api/workspace/ask 查找已有专刊样本池（依次查馆藏种子 / 内存 LRU / 磁盘缓存 / 预热基线，不触发外部搜索）
+ */
+export function findIndexedWorkspaceForAsk(input: {
+  topicId?: string;
+  topicTitle?: string;
+  query?: string;
+  dataCacheDir?: string;
+}): TopicWorkspace | null {
+  const rawTopicId = (input.topicId || "").trim();
+  const rawQuery = (input.query || input.topicTitle || "").trim();
+
+  const seed = resolveCuratedSeed({ topicId: rawTopicId, query: rawQuery });
+  if (seed) {
+    return seed.workspace;
+  }
+
+  const candidateQueries = Array.from(
+    new Set(
+      [
+        rawQuery,
+        input.topicTitle?.trim() || "",
+        rawTopicId.replace(/^live-/i, "").trim()
+      ].filter(Boolean)
+    )
+  );
+
+  for (const q of candidateQueries) {
+    const hit = findWorkspaceFromCacheOrPreheated(q, input.dataCacheDir);
+    if (hit) {
+      return hit.workspace;
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -169,7 +605,10 @@ export function cleanZhihuContentText(raw: string): string {
     .replace(/\[(?:图片|视频|音频|想法|卡片|表情)(?:[:：][^\]]*)?\]/g, " ")
     .replace(/\[文章[:：][^\]]*\]/g, " ")
     .replace(/★+/g, (m) => `${m.length}星`)
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\p{Extended_Pictographic}\uFE0F]/gu, "")
+    .replace(
+      /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\p{Extended_Pictographic}\uFE0F]/gu,
+      ""
+    )
     .replace(
       /(?:欢迎关注我的公众号|关注公众号|公众号同名|私信我领|私信回复|评论区扣|点击下方卡片|加微|V信|威信|vx[:：])[^。！？\n]*$/gi,
       ""
@@ -483,11 +922,25 @@ function buildCategoryBucketRules(
   };
 }
 
+const DURATION_OR_NON_MONEY_SUFFIX_RE =
+  /^\s*(?:分钟|分|小时|个小时|天|日|周|星期|个月|月|年|岁|次|帧|fps|hz|kbps|mb|gb|%|篇|首|期|节|课|人|个|万|w|k)\b/i;
+
+const NON_COST_CONTEXT_RE =
+  /月入|月薪|年薪|赚了|收入|播放|点赞|粉丝|赞同|排名|型号|分辨率|码率|像素|割韭菜|骗局|上万/;
+
+function isLikelyYearPair(a: number, b: number): boolean {
+  return a >= 1990 && a <= 2039 && b >= 1990 && b <= 2039;
+}
+
 /**
- * 从 10 篇真实知乎回答正文中确定性提取预算花销与入门周期共识
+ * 从真实知乎回答正文中确定性提取预算花销与入门周期共识（严格防幻觉版）：
+ * 1. 价格匹配必须强制带有货币单位（元/块/¥/￥）或明确价格语境（预算/花费/报名费/学费/买），
+ *    明确排除年份区间（如 2020-2025）和时长区间（分钟/小时/天/周/月/年）；
+ * 2. 若语料中 0 次有效金额提及且无 0 元/免费明确提及，严禁硬塞兜底价格 100–300 元 / 150–350 元；
+ *    仅有周期实测时明确提示“当前样本未见明确费用数字，拒绝编造”；两者皆无时 isAvailable: false。
  */
-function extractCostAndDurationFromCorpus(
-  query: string,
+export function extractCostAndDurationFromCorpus(
+  _query: string,
   category: TopicCategory,
   isWindInstrument: boolean,
   entries: Array<{ cid: string; text: string; title: string }>
@@ -498,30 +951,98 @@ function extractCostAndDurationFromCorpus(
 
   for (const e of entries) {
     const combined = `${e.title} ${e.text}`;
-    if (/0\s*元|零成本|免费软件|不用花钱|一分钱不花/.test(combined)) {
+    if (/0\s*元|零成本|免费软件|不用花钱|一分钱不花|免费(?:教程|课程|工具|开源|自学)/.test(combined)) {
       zeroCostHits++;
       zeroCostCids.push(e.cid);
     }
 
-    // 区间金额如 100-300元、150~400块、两三百元
-    const rangeRegex = /(\d{2,4})\s*[-~–—至到]\s*(\d{2,4})\s*(?:元|块|多块|左右)?/g;
-    let m: RegExpExecArray | null;
-    while ((m = rangeRegex.exec(combined)) !== null) {
-      const a = Number(m[1]);
-      const b = Number(m[2]);
-      const ctxStart = Math.max(0, m.index - 16);
-      const ctxEnd = Math.min(combined.length, m.index + m[0].length + 18);
+    const pushIfValidMoneyRange = (
+      a: number,
+      b: number,
+      matchIdx: number,
+      matchLen: number,
+      hasExplicitCurrency: boolean
+    ) => {
+      const afterSlice = combined.slice(matchIdx + matchLen, matchIdx + matchLen + 10);
+      if (DURATION_OR_NON_MONEY_SUFFIX_RE.test(afterSlice)) {
+        return;
+      }
+      if (isLikelyYearPair(a, b)) {
+        return;
+      }
+      const ctxStart = Math.max(0, matchIdx - 14);
+      const ctxEnd = Math.min(combined.length, matchIdx + matchLen + 14);
       const ctx = combined.slice(ctxStart, ctxEnd);
-      // 排除培训班高额学费坑或月入宣传数字
-      if (/培训|学费|月入|月薪|赚了|收入/.test(ctx)) continue;
+      if (NON_COST_CONTEXT_RE.test(ctx)) {
+        return;
+      }
+      if (!hasExplicitCurrency && !/预算|花费|报名费|学费|买|价格|价位|费用|成本/.test(ctx)) {
+        return;
+      }
       if (a >= 20 && b >= a && b <= 6000) {
         moneyMentions.push({ min: a, max: b, cid: e.cid });
       }
+    };
+
+    // 模式 A：显式货币后缀区间（如 100-300元、150~400块）
+    const explicitSuffixRangeRe =
+      /(?<![\d.])(\d{2,4})\s*[-~–—至到]\s*(\d{2,4})\s*(?:多)?(?:元|块|块钱|人民币|rmb)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = explicitSuffixRangeRe.exec(combined)) !== null) {
+      pushIfValidMoneyRange(Number(m[1]), Number(m[2]), m.index, m[0].length, true);
     }
 
-    if (/一两百|百来块|一百多|两百左右|二百左右|两三百|二三百|百元/.test(combined)) {
-      moneyMentions.push({ min: 150, max: 320, cid: e.cid });
-    } else if (/三五百|三四百|四五百/.test(combined)) {
+    // 模式 B：显式货币符号前缀区间（如 ¥200-400、￥150~300）
+    const explicitPrefixSymbolRangeRe =
+      /[¥￥]\s*(\d{2,4})\s*[-~–—至到]\s*[¥￥]?\s*(\d{2,4})/g;
+    while ((m = explicitPrefixSymbolRangeRe.exec(combined)) !== null) {
+      pushIfValidMoneyRange(Number(m[1]), Number(m[2]), m.index, m[0].length, true);
+    }
+
+    // 模式 C：明确价格语境引导的数字区间（如 预算 200-500、花费 150~300、报名费 300-600、买 200-350 左右）
+    const contextGuidedRangeRe =
+      /(?:预算|花费|报名费|学费|价格|价位|费用|成本|买(?:了|支|把|个|套|台)?)\s*(?:大概|大约|约|在|只要|需要|也就|大概在)?\s*(\d{2,4})\s*[-~–—至到]\s*(\d{2,4})(?:\s*(?:多|左右))?/gi;
+    while ((m = contextGuidedRangeRe.exec(combined)) !== null) {
+      const a = Number(m[1]);
+      const b = Number(m[2]);
+      const matchEnd = m.index + m[0].length;
+      const tail = combined.slice(matchEnd, matchEnd + 8);
+      if (/^(?:元|块)/.test(tail.trim())) {
+        // 已由模式 A 覆盖，避免重复计权
+        continue;
+      }
+      pushIfValidMoneyRange(a, b, m.index, m[0].length, false);
+    }
+
+    // 模式 D：单值显式货币提及（如 价位大致在150元左右，甚至200元之内 / ¥299）
+    const singleValues: number[] = [];
+    const singleCurrencyRe =
+      /(?:[¥￥]\s*(\d{2,4})|(?<![\d.\-~–—至到])(\d{2,4})\s*(?:元|块|块钱))(?!\s*[-~–—至到]\s*\d)/g;
+    while ((m = singleCurrencyRe.exec(combined)) !== null) {
+      const rawVal = Number(m[1] || m[2]);
+      if (!Number.isFinite(rawVal) || rawVal < 20 || rawVal > 6000) continue;
+      const ctxStart = Math.max(0, m.index - 12);
+      const ctxEnd = Math.min(combined.length, m.index + m[0].length + 12);
+      const ctx = combined.slice(ctxStart, ctxEnd);
+      if (NON_COST_CONTEXT_RE.test(ctx)) continue;
+      if (rawVal >= 1990 && rawVal <= 2039 && !/[¥￥]|元|块/.test(m[0])) continue;
+      singleValues.push(rawVal);
+    }
+    if (singleValues.length >= 2) {
+      const lo = Math.min(...singleValues);
+      const hi = Math.max(...singleValues);
+      if (hi >= lo) {
+        moneyMentions.push({ min: lo, max: hi, cid: e.cid });
+      }
+    } else if (singleValues.length === 1) {
+      const v = singleValues[0];
+      moneyMentions.push({ min: v, max: v, cid: e.cid });
+    }
+
+    // 模式 E：中文口语明确货币表达（须含元/块或紧跟买/预算/价位语境，严禁误抓时长）
+    if (/(?:一两百|百来|一百多|两三百|二三百)(?:元|块)|(?:买|预算|花费|价位|价格).{0,6}(?:一两百|两三百|二三百|两百左右|二百左右|百元级)/.test(combined)) {
+      moneyMentions.push({ min: 150, max: 300, cid: e.cid });
+    } else if (/(?:三五百|三四百|四五百)(?:元|块)|(?:买|预算|花费|价位|价格).{0,6}(?:三五百|三四百|四五百)/.test(combined)) {
       moneyMentions.push({ min: 300, max: 500, cid: e.cid });
     }
   }
@@ -532,31 +1053,31 @@ function extractCostAndDurationFromCorpus(
   for (const e of entries) {
     const combined = `${e.title} ${e.text}`;
     if (
-      /(\d+|一|两|二|三|半)\s*(?:个)?(?:月|周|星期)|每天\s*\d+\s*分钟|\d+\s*小时/.test(
+      /(\d+|一|两|二|三|半)\s*(?:个)?(?:月|周|星期)|每天\s*\d+\s*分钟|\d+\s*[-~–—至到]?\s*\d*\s*(?:分钟|小时)/.test(
         combined
       )
     ) {
       timeCids.push(e.cid);
     }
-    const dm = combined.match(/每天[^\d。；]{0,6}(\d{1,3})\s*分钟/);
+    const dm = combined.match(/每天[^\d。；]{0,6}(\d{1,3})\s*(?:[-~–—至到]\s*(\d{1,3})\s*)?分钟/);
     if (dm) {
-      const mins = Number(dm[1]);
-      if (mins >= 10 && mins <= 180) {
-        dailyMinsSum += mins;
+      const firstMin = Number(dm[1]);
+      const secondMin = dm[2] ? Number(dm[2]) : firstMin;
+      const avg = Math.round((firstMin + secondMin) / 2);
+      if (avg >= 10 && avg <= 180) {
+        dailyMinsSum += avg;
         dailyMinsCount++;
       }
     }
   }
 
-  const allHitCids = Array.from(
-    new Set([
-      ...moneyMentions.map((x) => x.cid),
-      ...zeroCostCids,
-      ...timeCids
-    ])
-  );
+  const moneyCids = Array.from(new Set([...moneyMentions.map((x) => x.cid), ...zeroCostCids]));
+  const uniqueTimeCids = Array.from(new Set(timeCids));
+  const hasMoneyEvidence = moneyMentions.length > 0 || zeroCostHits > 0;
+  const hasDurationEvidence = uniqueTimeCids.length > 0;
 
-  if (allHitCids.length === 0) {
+  // 两者皆无：强制诚实留白 isAvailable: false
+  if (!hasMoneyEvidence && !hasDurationEvidence) {
     return {
       isAvailable: false,
       moneyRangeText: "",
@@ -567,59 +1088,62 @@ function extractCostAndDurationFromCorpus(
     };
   }
 
-  const needsPhysicalGear =
-    isWindInstrument ||
-    /笛|箫|琴|吉他|筝|鼓|萨克斯|画|球|拍|板|滑|骑|钓|烘焙|咖啡|摄影|木工|皮具|陶艺|露营/.test(
-      query
-    );
-
   let moneyRangeText = "";
   if (moneyMentions.length > 0 && (category === "personal_hobby" || zeroCostHits < 3)) {
     const sortedMin = moneyMentions.map((x) => x.min).sort((a, b) => a - b);
     const sortedMax = moneyMentions.map((x) => x.max).sort((a, b) => a - b);
     const medMin = sortedMin[Math.floor(sortedMin.length * 0.35)] || sortedMin[0];
     const medMax =
-      sortedMax[Math.floor(sortedMax.length * 0.65)] || Math.max(medMin + 100, sortedMax[0]);
+      sortedMax[Math.floor(sortedMax.length * 0.65)] || Math.max(medMin, sortedMax[0]);
     const cleanMin = Math.round(medMin / 10) * 10;
-    const cleanMax = Math.max(cleanMin + 80, Math.round(medMax / 10) * 10);
+    const cleanMax = Math.max(cleanMin, Math.round(medMax / 10) * 10);
+    const rangeLabel = cleanMax > cleanMin ? `${cleanMin}–${cleanMax} 元` : `约 ${cleanMin} 元`;
 
     if (isWindInstrument) {
-      moneyRangeText = `${cleanMin}–${cleanMax} 元可入靠谱苦竹/紫竹入门款（含笛膜与膜胶，手机装免费调音器就行；避开几十块音不准的玩具笛）`;
+      moneyRangeText = `${rangeLabel}可入靠谱苦竹/紫竹入门款（含笛膜与膜胶，手机装免费调音器就行；避开几十块音不准的玩具笛）`;
     } else if (category === "personal_hobby") {
-      moneyRangeText = `${cleanMin}–${cleanMax} 元可备齐合规入门装备试水（避开超低价劣质款，先用免费教程练熟基础再决定是否升级）`;
+      moneyRangeText = `${rangeLabel}可备齐合规入门装备试水（避开超低价劣质款，先用免费教程练熟基础再决定是否升级）`;
     } else {
-      moneyRangeText = `0–${cleanMax} 元低成本起步（优先用免费软件与公开课跑通，切勿一上来交高价培训费）`;
+      moneyRangeText = `0–${Math.max(cleanMax, cleanMin)} 元低成本起步（优先用免费软件与公开课跑通，切勿一上来交高价培训费）`;
     }
-  } else if (!needsPhysicalGear && (zeroCostHits > 0 || category !== "personal_hobby")) {
-    moneyRangeText = `0 元起步（直接用现有手机/电脑配免费工具就能练，过来人提醒千万别一上来花几千上万报速成班）`;
+  } else if (zeroCostHits > 0) {
+    moneyRangeText =
+      "0 元起步（样本明确提及可用免费工具/公开教程入门，过来人提醒千万别一上来花高价报速成班）";
   } else {
-    moneyRangeText = isWindInstrument
-      ? `150–350 元可买支音准靠谱的入门苦竹笛（附笛膜阿胶即可开练，无需报昂贵大课包）`
-      : `100–300 元低成本试水（先入基础合规入门款体验，切忌一步到位买高价顶配闲置）`;
+    // 严格防幻觉：语料中 0 次有效金额提及，严禁硬塞 100-300 元 / 150-350 元兜底价！
+    moneyRangeText = "当前样本未见明确费用数字，拒绝编造";
   }
 
-  const avgDailyMins =
-    dailyMinsCount > 0 ? Math.round(dailyMinsSum / dailyMinsCount) : 30;
-  const hoursMin =
-    category === "personal_hobby"
-      ? Math.max(15, Math.round((avgDailyMins * 35) / 60))
-      : 18;
-  const hoursMax =
-    category === "personal_hobby"
-      ? Math.max(hoursMin + 20, Math.round((avgDailyMins * 90) / 60))
-      : 50;
+  let durationHoursMin: number | null = null;
+  let durationHoursMax: number | null = null;
+  let durationNote = "当前样本未见明确练习时长数字，拒绝编造";
 
-  const durationNote = isWindInstrument
-    ? `综合知乎答主实测：每天练 ${avgDailyMins} 分钟左右，1–2 周能找准口风吹响音阶，累计 ${hoursMin}–${hoursMax} 小时（约 1–3 个月）能完整吹下简单流行或古风小曲`
-    : category === "personal_hobby"
-      ? `综合知乎过来人记录：每天抽 ${avgDailyMins} 分钟规律练习，累计约 ${hoursMin}–${hoursMax} 小时（1–3 个月）就能跨过生疏期、做出像样的首个作品`
-      : `综合知乎实操帖反馈：先花 ${hoursMin} 小时左右摸熟核心工具做出首个样品，累计实战 ${hoursMax} 小时左右（约 1–2 个月）可跑通完整流程`;
+  if (hasDurationEvidence) {
+    const avgDailyMins =
+      dailyMinsCount > 0 ? Math.round(dailyMinsSum / dailyMinsCount) : 30;
+    durationHoursMin =
+      category === "personal_hobby"
+        ? Math.max(15, Math.round((avgDailyMins * 35) / 60))
+        : 18;
+    durationHoursMax =
+      category === "personal_hobby"
+        ? Math.max(durationHoursMin + 20, Math.round((avgDailyMins * 90) / 60))
+        : 50;
+
+    durationNote = isWindInstrument
+      ? `综合知乎答主实测：每天练 ${avgDailyMins} 分钟左右，1–2 周能找准口风吹响音阶，累计 ${durationHoursMin}–${durationHoursMax} 小时（约 1–3 个月）能完整吹下简单流行或古风小曲`
+      : category === "personal_hobby"
+        ? `综合知乎过来人记录：每天抽 ${avgDailyMins} 分钟规律练习，累计约 ${durationHoursMin}–${durationHoursMax} 小时（1–3 个月）就能跨过生疏期、做出像样的首个作品`
+        : `综合知乎实操帖反馈：先花 ${durationHoursMin} 小时左右摸熟核心工具做出首个样品，累计实战 ${durationHoursMax} 小时左右（约 1–2 个月）可跑通完整流程`;
+  }
+
+  const allHitCids = Array.from(new Set([...moneyCids, ...uniqueTimeCids]));
 
   return {
     isAvailable: true,
     moneyRangeText,
-    durationHoursMin: hoursMin,
-    durationHoursMax: hoursMax,
+    durationHoursMin,
+    durationHoursMax,
     durationNote,
     citationIds: allHitCids.slice(0, 6)
   };
@@ -651,12 +1175,92 @@ function isLowQualityShortSnippet(cleanedText: string): boolean {
 }
 
 /**
- * 基于真实 searchZhihu 返回的 Items 与可选补充的 question_answers 回答摘要构建扎实可读的 TopicWorkspace
+ * 从搜索结果中挑选赞同度 + 相关度最高（且非推广软文）的知乎问题项用于拉取 question_answers，
+ * 避免盲取第一个含 /question/ 的结果。
+ */
+export function pickBestQuestionItem(
+  items: ZhihuSearchItem[],
+  rawQuery: string
+): ZhihuSearchItem | null {
+  const questionItems = items.filter((it) =>
+    /https:\/\/www\.zhihu\.com\/question\/\d+/i.test(it?.Url || "")
+  );
+  if (questionItems.length === 0) {
+    return null;
+  }
+
+  const normQuery = normalizeLiveQueryKey(rawQuery);
+  const queryTokens = Array.from(
+    new Set(
+      [
+        rawQuery.trim().toLowerCase(),
+        normQuery,
+        ...(rawQuery.trim().toLowerCase().match(/[\u4e00-\u9fa5]{2,}|[a-z0-9+#]{2,}/gi) || [])
+      ].filter((t) => t.length >= 2)
+    )
+  );
+
+  let bestItem = questionItems[0];
+  let bestScore = Number.NEGATIVE_INFINITY;
+
+  for (const item of questionItems) {
+    const title = cleanZhihuTitle(item.Title || "").toLowerCase();
+    const text = cleanZhihuContentText(item.ContentText || "").toLowerCase();
+    const promo = detectPromotionalSoftAd({
+      title: item.Title,
+      text: item.ContentText,
+      authorName: item.AuthorName,
+      authorBadge: item.AuthorBadgeText
+    });
+
+    let score = 0;
+    if (promo.isPromotional) score -= 120;
+    for (const token of queryTokens) {
+      if (title.includes(token)) score += 35;
+      else if (text.includes(token)) score += 12;
+    }
+    score += Math.log10((item.VoteUpCount || 0) + 1) * 18;
+    score += Math.log10((item.CommentCount || 0) + 1) * 8;
+    score += Number.isFinite(item.RankingScore) ? item.RankingScore * 6 : 0;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestItem = item;
+    }
+  }
+
+  return bestItem;
+}
+
+function extractCommentPitfallSupplement(item: ZhihuSearchItem): string {
+  if (!Array.isArray(item.CommentInfoList) || item.CommentInfoList.length === 0) {
+    return "";
+  }
+  const snippets: string[] = [];
+  const seen = new Set<string>();
+  for (const c of item.CommentInfoList) {
+    const cleaned = cleanZhihuContentText(c?.Content || "");
+    if (cleaned.length < 8) continue;
+    if (/^(?:赞同|谢谢|感谢分享|收藏了|码住|插眼|蹲一个|太好了)[！!。.]*$/.test(cleaned)) {
+      continue;
+    }
+    if (seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    snippets.push(cleaned.slice(0, 80));
+    if (snippets.length >= 3) break;
+  }
+  return snippets.join("；").slice(0, 180);
+}
+
+/**
+ * 基于真实 searchZhihu 返回的 Items、评论区补充文本、可选补充的 question_answers 与 question_recommendations
+ * 构建扎实可读的 TopicWorkspace
  */
 export function buildLiveWorkspaceFromSearchItems(
   rawQuery: string,
   items: ZhihuSearchItem[],
-  extraAnswerGroups: ExtraQuestionAnswerInput[] = []
+  extraAnswerGroups: ExtraQuestionAnswerInput[] = [],
+  recommendedQuestions: QuestionRecommendationItem[] = []
 ): TopicWorkspace {
   const cleanQuery = rawQuery.trim();
   const citations: Record<string, CitationItem> = {};
@@ -668,6 +1272,7 @@ export function buildLiveWorkspaceFromSearchItems(
     author: string;
     upvotes: number;
     url: string;
+    isPromotional: boolean;
   }> = [];
 
   for (const item of items) {
@@ -676,22 +1281,34 @@ export function buildLiveWorkspaceFromSearchItems(
     if (seenUrls.has(normUrl)) continue;
 
     const cleanedTitle = cleanZhihuTitle(item.Title) || `${cleanQuery}相关知乎讨论`;
-    const cleanedText = cleanZhihuContentText(item.ContentText);
-    if (!cleanedText && !cleanedTitle) continue;
+    const cleanedBody = cleanZhihuContentText(item.ContentText);
+    const commentSupplement = extractCommentPitfallSupplement(item);
+    const enrichedText = commentSupplement
+      ? `${cleanedBody}${cleanedBody ? " 评论区补充：" : ""}${commentSupplement}`
+      : cleanedBody;
+
+    if (!enrichedText && !cleanedTitle) continue;
 
     seenUrls.add(normUrl);
     const cid = `C${corpusEntries.length + 1}`;
-    const updatedDate = item.EditTime
-      ? new Date(item.EditTime * 1000).toISOString().slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
+    // 若无真实 EditTime 则置空字符串，绝不伪造当天日期
+    const updatedDate = formatUnixSecondsToShanghaiDate(item.EditTime);
 
+    const excerptSource =
+      cleanedBody.length < 150 && commentSupplement ? enrichedText : cleanedBody || commentSupplement;
     const excerpt =
-      cleanedText.length > 228
-        ? `${cleanedText.slice(0, 226).replace(/[，、；：:\s]+$/, "")}…`
-        : cleanedText;
+      excerptSource.length > 228
+        ? `${excerptSource.slice(0, 226).replace(/[，、；：:\s]+$/, "")}…`
+        : excerptSource;
 
     const cleanAuthor = cleanZhihuContentText(item.AuthorName || "知乎答主") || "知乎答主";
     const cleanBadge = cleanZhihuContentText(item.AuthorBadgeText || "");
+    const promoVerdict = detectPromotionalSoftAd({
+      title: cleanedTitle,
+      text: enrichedText,
+      authorName: cleanAuthor,
+      authorBadge: cleanBadge
+    });
 
     citations[cid] = {
       id: cid,
@@ -714,15 +1331,15 @@ export function buildLiveWorkspaceFromSearchItems(
     corpusEntries.push({
       cid,
       title: cleanedTitle,
-      text: cleanedText,
+      text: enrichedText,
       author: cleanAuthor,
       upvotes: item.VoteUpCount ?? 0,
-      url: item.Url
+      url: item.Url,
+      isPromotional: promoVerdict.isPromotional
     });
   }
 
-  // 合并补充来自 question_answers 的真实知乎问题实录回答（严禁编造假答主昵称）
-  const todayStr = new Date().toISOString().slice(0, 10);
+  // 合并补充来自 question_answers 的真实知乎问题实录回答（严禁编造假答主昵称与伪造当天日期）
   for (const group of extraAnswerGroups) {
     const qCleanTitle = cleanZhihuTitle(group.questionTitle) || `${cleanQuery}相关知乎问题`;
     for (const ans of group.items || []) {
@@ -744,6 +1361,11 @@ export function buildLiveWorkspaceFromSearchItems(
       const honestAuthor = /匿名/.test(cleanedSummary)
         ? "知乎匿名/实录答主"
         : "知乎过来人答主";
+      const promoVerdict = detectPromotionalSoftAd({
+        title: qCleanTitle,
+        text: cleanedSummary,
+        authorName: honestAuthor
+      });
 
       citations[cid] = {
         id: cid,
@@ -751,7 +1373,7 @@ export function buildLiveWorkspaceFromSearchItems(
         url: ans.Url.trim(),
         authorName: honestAuthor,
         authorBadge: "问题实录回答",
-        updatedAt: todayStr,
+        updatedAt: "",
         upvotes: 0,
         comments: 0,
         authorityLabel: "知乎问题实录回答",
@@ -766,14 +1388,23 @@ export function buildLiveWorkspaceFromSearchItems(
         text: cleanedSummary,
         author: honestAuthor,
         upvotes: 0,
-        url: ans.Url.trim()
+        url: ans.Url.trim(),
+        isPromotional: promoVerdict.isPromotional
       });
     }
   }
 
-  const cids = corpusEntries.map((e) => e.cid);
-  const fullCorpus = corpusEntries.map((e) => `${e.title} ${e.text}`).join(" ");
-  const topicCategory = detectTopicCategory(cleanQuery, corpusEntries);
+  // 排序前排精选位：非推广软文优先，再按赞同数降序（保留全部真实记录与既有 citationId）
+  const rankedEntries = [...corpusEntries].sort((a, b) => {
+    if (a.isPromotional !== b.isPromotional) {
+      return a.isPromotional ? 1 : -1;
+    }
+    return b.upvotes - a.upvotes;
+  });
+
+  const cids = rankedEntries.map((e) => e.cid);
+  const fullCorpus = rankedEntries.map((e) => `${e.title} ${e.text}`).join(" ");
+  const topicCategory = detectTopicCategory(cleanQuery, rankedEntries);
   const { useRules, painRules, isWindInstrument } = buildCategoryBucketRules(
     cleanQuery,
     topicCategory,
@@ -784,14 +1415,13 @@ export function buildLiveWorkspaceFromSearchItems(
   const useBucketMap = new Map<string, string[]>();
   useRules.forEach((r) => useBucketMap.set(r.id, []));
 
-  for (const entry of corpusEntries) {
+  for (const entry of rankedEntries) {
     const combined = `${entry.title} ${entry.text}`;
     let bestRule = useRules[0];
     let bestScore = -1;
     useRules.forEach((rule, rIdx) => {
       const globalRe = new RegExp(rule.pattern.source, "gi");
       const hits = (combined.match(globalRe) || []).length;
-      // 轻微错开同分默认归属，优先看真实词频
       const score = hits * 10 + (hits > 0 ? 3 - rIdx : 0);
       if (score > bestScore) {
         bestScore = score;
@@ -814,7 +1444,7 @@ export function buildLiveWorkspaceFromSearchItems(
   // 2. 多选提及踩坑分桶：真实扫描每篇命中的痛点关键词
   const painBuckets: ChartBucket[] = painRules
     .map((r) => {
-      const matched = corpusEntries
+      const matched = rankedEntries
         .filter((e) => r.pattern.test(`${e.title} ${e.text}`))
         .map((e) => e.cid);
       return {
@@ -827,7 +1457,6 @@ export function buildLiveWorkspaceFromSearchItems(
     .filter((b) => b.citationIds.length > 0)
     .sort((a, b) => b.citationIds.length - a.citationIds.length);
 
-  // 保底至少有 2 个踩坑桶（当极端简短摘要未触发正则时）
   if (painBuckets.length === 0 && cids.length > 0) {
     painBuckets.push({
       id: "general_pitfall",
@@ -837,26 +1466,25 @@ export function buildLiveWorkspaceFromSearchItems(
     });
   }
 
-  // 3. 提取真实花费与入门时长
+  // 3. 提取真实花费与入门时长（严格防幻觉版）
   const costAndDuration = extractCostAndDurationFromCorpus(
     cleanQuery,
     topicCategory,
     isWindInstrument,
-    corpusEntries
+    rankedEntries
   );
 
-  // 按赞同数排序挑代表性高赞帖
-  const byUpvotes = [...corpusEntries].sort((a, b) => b.upvotes - a.upvotes);
+  const byUpvotes = rankedEntries;
   const topCids = byUpvotes.slice(0, Math.min(8, byUpvotes.length)).map((e) => e.cid);
 
-  // 4. 挑选踩坑冷水原话 vs 跑通/练成原话（各扩充至最多 10 条真实正反观点）
+  // 4. 挑选踩坑冷水原话 vs 跑通/练成原话（各最多 10 条，非软文优先）
   const pitfallPattern = /坑|别|不要|误区|难|吹不响|头晕|便宜|劣质|后悔|放弃|累|痛|骗|智商税|开裂|跑音/;
   const successPattern = /建议|方法|技巧|入门|先练|每天|坚持|调|选|月|学会|成功|经验|星期|小曲|成就感/;
 
-  const dissuadeCandidates = corpusEntries.filter((e) =>
+  const dissuadeCandidates = rankedEntries.filter((e) =>
     pitfallPattern.test(`${e.title} ${e.text}`)
   );
-  const disTarget = Math.min(10, Math.max(2, Math.floor(corpusEntries.length / 2)));
+  const disTarget = Math.min(10, Math.max(2, Math.floor(rankedEntries.length / 2)));
   const disPicked = [
     ...dissuadeCandidates,
     ...byUpvotes.filter((e) => !dissuadeCandidates.some((d) => d.cid === e.cid))
@@ -867,7 +1495,7 @@ export function buildLiveWorkspaceFromSearchItems(
     (e) => !usedPerspectiveCids.has(e.cid) && successPattern.test(`${e.title} ${e.text}`)
   );
   const fallbackSuc = byUpvotes.filter((e) => !usedPerspectiveCids.has(e.cid));
-  const sucTarget = Math.min(10, Math.max(2, corpusEntries.length - disPicked.length));
+  const sucTarget = Math.min(10, Math.max(2, rankedEntries.length - disPicked.length));
   const sucPicked = [
     ...sucCandidates,
     ...fallbackSuc.filter((e) => !sucCandidates.some((s) => s.cid === e.cid))
@@ -894,7 +1522,7 @@ export function buildLiveWorkspaceFromSearchItems(
   }));
 
   const matchCids = (re: RegExp, fallbackSlice: string[], maxCount = 8): string[] => {
-    const matched = corpusEntries
+    const matched = rankedEntries
       .filter((e) => re.test(`${e.title} ${e.text}`))
       .map((e) => e.cid);
     const merged = Array.from(new Set([...matched, ...fallbackSlice]));
@@ -908,12 +1536,12 @@ export function buildLiveWorkspaceFromSearchItems(
   const c4 = cids[3] || c2;
 
   const stageLabel = isWindInstrument
-    ? `零基础完全能学会 · 选支 F/G 调入门竹笛，每天练 20 分钟一两周能吹响简单旋律`
+    ? "零基础完全能学会 · 选支 F/G 调入门竹笛，每天练 20 分钟一两周能吹响简单旋律"
     : topicCategory === "personal_hobby"
-      ? `零基础友好 · 避开劣质入门装备、每天抽 20–30 分钟慢练就能上手`
+      ? "零基础友好 · 避开劣质入门装备、每天抽 20–30 分钟慢练就能上手"
       : topicCategory === "monetize_industry"
-        ? `告别盲目铺量 · 先看清平台规则与冷启动实情，小步试水最稳妥`
-        : `免费工具好入门 · 重点在做出真作品，别光囤教程不动手`;
+        ? "告别盲目铺量 · 先看清平台规则与冷启动实情，小步试水最稳妥"
+        : "免费工具好入门 · 重点在做出真作品，别光囤教程不动手";
 
   const oneYearTrendSummary = isWindInstrument
     ? `综合 ${cids.length} 篇知乎竹笛老手与自学者实话：新手最推荐从 F 调或 G 调苦竹笛起步（大小适中好按孔、不费气），头几天吹不响或有点头晕非常正常，找准嘴唇“风门”与贴好笛膜后，1–3 个月就能吹出好听的小曲。`
@@ -922,7 +1550,7 @@ export function buildLiveWorkspaceFromSearchItems(
   const lateOrNotSummary =
     topicCategory === "personal_hobby"
       ? isWindInstrument
-        ? `学吹笛子跟年龄一点关系都没有！知乎帖子里大量上班族和学生党零基础自学，只要别买几十块漏气劣质笛、别一上来硬吹大曲子，稳扎稳打都能吹响成曲。`
+        ? "学吹笛子跟年龄一点关系都没有！知乎帖子里大量上班族和学生党零基础自学，只要别买几十块漏气劣质笛、别一上来硬吹大曲子，稳扎稳打都能吹响成曲。"
         : `培养「${cleanQuery}」这门爱好随时都能开始——不拼天赋也不赶红利，关键是挑对趁手入门装备、把每天 20 分钟的小练习养成习惯。`
       : `现在学「${cleanQuery}」靠信息差躺赚肯定没戏了，但只要跳过高价速成班、老老实实做出真实案例，依然有稳定的用武之地。`;
 
@@ -1019,7 +1647,7 @@ export function buildLiveWorkspaceFromSearchItems(
           citationIds: matchCids(/老师|气息|高音|专业|基本功|三年/, [c2, c4], 8)
         }
       ]
-    : corpusEntries.slice(0, 3).map((e, idx) => ({
+    : rankedEntries.slice(0, 3).map((e, idx) => ({
         platformName: conciseText(e.title, 22),
         channelRole: `来自知乎答主 @${e.author}${e.upvotes > 0 ? `（${e.upvotes} 赞）` : ""}的一线实操拆解`,
         coldStartDifficulty: idx === 0 ? "低（适合新手切入）" : "中（需持续练习）",
@@ -1028,9 +1656,7 @@ export function buildLiveWorkspaceFromSearchItems(
             ? ["自娱体验", "扎实基本功"]
             : ["低成本试水", "作品积累"],
         rulesAndTips: pickBestDryQuote(e.text, undefined, 68),
-        citationIds: Array.from(
-          new Set([e.cid, ...(cids.slice(idx * 2, idx * 2 + 4))])
-        )
+        citationIds: Array.from(new Set([e.cid, ...cids.slice(idx * 2, idx * 2 + 4)]))
       }));
 
   const knowledgeNodes: KnowledgeNodeItem[] = isWindInstrument
@@ -1111,9 +1737,9 @@ export function buildLiveWorkspaceFromSearchItems(
           budgetTags: ["zero", "paid"],
           estimatedMinutes: 25,
           microActionByTime: {
-            "10min": `点开本页下方的 2 篇高赞知乎原帖，记下过来人反复提醒千万别买的坑货或弯路。`,
-            "30min": `按答主推荐的新手性价比档位准备好基础工具/装备，先不买任何昂贵进阶配件。`,
-            "60min_plus": `整理一份适合你自己的起步清单与每周固定练习时段，彻底关掉贩卖焦虑的营销号。`
+            "10min": "点开本页下方的 2 篇高赞知乎原帖，记下过来人反复提醒千万别买的坑货或弯路。",
+            "30min": "按答主推荐的新手性价比档位准备好基础工具/装备，先不买任何昂贵进阶配件。",
+            "60min_plus": "整理一份适合你自己的起步清单与每周固定练习时段，彻底关掉贩卖焦虑的营销号。"
           },
           citationIds: [c1, c2]
         },
@@ -1121,15 +1747,15 @@ export function buildLiveWorkspaceFromSearchItems(
           id: "live-k2",
           stage: "core_skill",
           stageLabel: "第 2 步 · 首次上手",
-          title: `照着最基础的入门示范，完成第一次 15 分钟标准动作体验`,
+          title: "照着最基础的入门示范，完成第一次 15 分钟标准动作体验",
           priority: "core_80",
           targetTags: ["hobby", "side_hustle", "career"],
           budgetTags: ["zero", "paid"],
           estimatedMinutes: 35,
           microActionByTime: {
-            "10min": `只盯准第 1 个核心基础动作慢速模仿，不求快，先把姿势和发力找准。`,
-            "30min": `跟着免费入门示范完整跟练一遍基础流程，拿手机拍下来对照检查动作细节。`,
-            "60min_plus": `把最生疏的衔接动作拆出来慢练 20 分钟，找到顺畅不别扭的手感。`
+            "10min": "只盯准第 1 个核心基础动作慢速模仿，不求快，先把姿势和发力找准。",
+            "30min": "跟着免费入门示范完整跟练一遍基础流程，拿手机拍下来对照检查动作细节。",
+            "60min_plus": "把最生疏的衔接动作拆出来慢练 20 分钟，找到顺畅不别扭的手感。"
           },
           citationIds: [c2, c3]
         },
@@ -1137,15 +1763,15 @@ export function buildLiveWorkspaceFromSearchItems(
           id: "live-k3",
           stage: "workflow",
           stageLabel: "第 3 步 · 稳住节奏",
-          title: `固定每周 3 次练习小目标，攻克新手最常卡壳的难点`,
+          title: "固定每周 3 次练习小目标，攻克新手最常卡壳的难点",
           priority: "core_80",
           targetTags: ["hobby", "side_hustle", "career"],
           budgetTags: ["zero", "paid"],
           estimatedMinutes: 40,
           microActionByTime: {
-            "10min": `把下周准备练的 3 个固定时段写进手机日历提醒，每次只解决一个小问题。`,
-            "30min": `针对练的时候遇到的杂音/卡壳点，回知乎搜具体关键词对照过来人的解法。`,
-            "60min_plus": `连续不间断完成一整组连贯基础练习，检验稳定度。`
+            "10min": "把下周准备练的 3 个固定时段写进手机日历提醒，每次只解决一个小问题。",
+            "30min": "针对练的时候遇到的杂音/卡壳点，回知乎搜具体关键词对照过来人的解法。",
+            "60min_plus": "连续不间断完成一整组连贯基础练习，检验稳定度。"
           },
           citationIds: [c3, c4]
         },
@@ -1153,15 +1779,15 @@ export function buildLiveWorkspaceFromSearchItems(
           id: "live-k4",
           stage: "delivery",
           stageLabel: "第 4 步 · 首件作品",
-          title: `独立完成你的第一个完整小作品，或带着具体问题请教同好`,
+          title: "独立完成你的第一个完整小作品，或带着具体问题请教同好",
           priority: "elective",
           targetTags: ["hobby", "side_hustle", "career"],
           budgetTags: ["zero", "paid"],
           estimatedMinutes: 45,
           microActionByTime: {
-            "10min": `挑一个难度最低、自己最喜欢的入门小目标作为你的“首秀作品”。`,
-            "30min": `从头到尾不中断地跑通一遍，哪怕有点小瑕疵也先完整做出来。`,
-            "60min_plus": `保存好第一份成果留作纪念，若有拿不准的细节，复制 05 版的提问草稿去知乎请教老手。`
+            "10min": "挑一个难度最低、自己最喜欢的入门小目标作为你的“首秀作品”。",
+            "30min": "从头到尾不中断地跑通一遍，哪怕有点小瑕疵也先完整做出来。",
+            "60min_plus": "保存好第一份成果留作纪念，若有拿不准的细节，复制 05 版的提问草稿去知乎请教老手。"
           },
           citationIds: [c1, c4]
         }
@@ -1252,14 +1878,58 @@ export function buildLiveWorkspaceFromSearchItems(
           citationIds: [c3, c4]
         }
       ]
-    : corpusEntries.slice(0, 3).map((e, idx) => ({
+    : rankedEntries.slice(0, 3).map((e, idx) => ({
         term: idx === 0 ? "新手起步共识" : idx === 1 ? "装备挑选要点" : "坚持下来窍门",
         plainMeaning: pickBestDryQuote(e.text, successPattern, 80),
         contextQuote: conciseText(e.title, 42),
         citationIds: [e.cid]
       }));
 
-  return {
+  // 05 版交流出口：优先填入实接的知乎推荐待答问题卡 + 高赞原帖对应知乎问题 + 兜底站内搜索
+  const communityEntries: Array<{ type: string; title: string; url: string; note: string }> = [];
+  const seenCommunityUrls = new Set<string>();
+
+  for (const rec of recommendedQuestions || []) {
+    if (!rec?.Url || !rec?.Title) continue;
+    const cleanRecUrl = rec.Url.trim();
+    if (!/^https:\/\/www\.zhihu\.com\/question\/\d+/i.test(cleanRecUrl)) continue;
+    const dedup = normalizeAnswerDedupUrl(cleanRecUrl);
+    if (seenCommunityUrls.has(dedup)) continue;
+    seenCommunityUrls.add(dedup);
+    communityEntries.push({
+      type: "知乎推荐待答",
+      title: cleanZhihuTitle(rec.Title),
+      url: cleanRecUrl,
+      note: "来自知乎问题推荐真实热问：可点进围观同好解答，也可直接写下你的入门实测"
+    });
+    if (communityEntries.length >= 2) break;
+  }
+
+  for (const e of rankedEntries) {
+    if (communityEntries.length >= 3) break;
+    if (!e.url.includes("/question/")) continue;
+    const qUrl = e.url.replace(/\/answer\/\d+.*$/, "");
+    const dedup = normalizeAnswerDedupUrl(qUrl);
+    if (seenCommunityUrls.has(dedup)) continue;
+    seenCommunityUrls.add(dedup);
+    communityEntries.push({
+      type: "知乎真实问答",
+      title: e.title,
+      url: qUrl,
+      note: "点进去看该问题下所有同好与前辈的讨论，也可直接写回答或提问"
+    });
+  }
+
+  if (communityEntries.length < 4) {
+    communityEntries.push({
+      type: "知乎同好讨论",
+      title: `去知乎搜「${cleanQuery} 初学者建议」参与讨论或提问`,
+      url: safeQuestionUrl,
+      note: "复制右边的提问草稿，直接去知乎向过来人请教"
+    });
+  }
+
+  return demotePromotionalCitationsInWorkspace({
     meta: {
       topicId: `live-${normalizeLiveQueryKey(cleanQuery).slice(0, 24)}`,
       query: cleanQuery,
@@ -1318,7 +1988,9 @@ export function buildLiveWorkspaceFromSearchItems(
             {
               yearLabel:
                 topicCategory === "personal_hobby" ? "纯自己瞎琢磨常踩的坑" : "早年粗放做法",
-              point: dissuadeList[0]?.point || "一上来不看基础规格乱买装备、死磕高难度动作，很容易半途放弃。",
+              point:
+                dissuadeList[0]?.point ||
+                "一上来不看基础规格乱买装备、死磕高难度动作，很容易半途放弃。",
               citationId: dissuadeList[0]?.citationId || c1
             }
           ],
@@ -1326,7 +1998,9 @@ export function buildLiveWorkspaceFromSearchItems(
             {
               yearLabel:
                 topicCategory === "personal_hobby" ? "跟着过来人顺序科学练" : "近一年实操共识",
-              point: succeededList[0]?.point || "挑对顺手入门款，每天 20 分钟从最简单的入门曲目/小目标跑通正反馈。",
+              point:
+                succeededList[0]?.point ||
+                "挑对顺手入门款，每天 20 分钟从最简单的入门曲目/小目标跑通正反馈。",
               citationId: succeededList[0]?.citationId || c2
             }
           ]
@@ -1394,23 +2068,7 @@ export function buildLiveWorkspaceFromSearchItems(
           ]
         },
         community: {
-          zhihuCirclesAndCreators: [
-            ...corpusEntries
-              .filter((e) => e.url.includes("/question/"))
-              .slice(0, 2)
-              .map((e) => ({
-                type: "知乎真实问答",
-                title: e.title,
-                url: e.url.replace(/\/answer\/\d+.*$/, ""),
-                note: "点进去看该问题下所有同好与前辈的讨论，也可直接写回答或提问"
-              })),
-            {
-              type: "知乎同好讨论",
-              title: `去知乎搜「${cleanQuery} 初学者建议」参与讨论或提问`,
-              url: safeQuestionUrl,
-              note: "复制右边的提问草稿，直接去知乎向过来人请教"
-            }
-          ].slice(0, 3)
+          zhihuCirclesAndCreators: communityEntries.slice(0, 4)
         },
         applyAndEarn: [
           {
@@ -1428,7 +2086,7 @@ export function buildLiveWorkspaceFromSearchItems(
       }
     },
     citations
-  };
+  });
 }
 
 function conciseText(s: string, maxLen: number): string {
@@ -1438,13 +2096,16 @@ function conciseText(s: string, maxLen: number): string {
 }
 
 /**
- * 构建诚实留白防幻觉示例（用于「水下考古摄影」空态演示，或配额耗尽/0结果优雅降级）
+ * 构建诚实留白防幻觉示例（用于「水下考古摄影」空态演示，或配额耗尽/0结果优雅降级）：
+ * - 日期动态取东八区（Asia/Shanghai）当天 YYYY-MM-DD；
+ * - 诚实留白态 sampleSize: 0，用途与痛点图表 buckets 置空，严禁把 4 张搜索引导卡当成 4 篇真帖算出 75%/25% 假占比！
  */
 export function buildHonestFallbackWorkspace(
   query: string,
   reasonKind: "cold_demo" | "quota_exhausted" | "empty_search" = "cold_demo"
 ): TopicWorkspace {
   const cleanQuery = query.trim() || "水下考古摄影";
+  const todayShanghai = getShanghaiTodayDate();
   const safeBaseSearch = buildSafeZhihuSearchUrl(cleanQuery);
   const safePitfallSearch = buildSafeZhihuSearchUrl(`${cleanQuery} 入门 避坑`);
   const safePracticeSearch = buildSafeZhihuSearchUrl(`${cleanQuery} 零基础 怎么学`);
@@ -1473,7 +2134,7 @@ export function buildHonestFallbackWorkspace(
       url: safeBaseSearch,
       authorName: "知乎站内直达检索",
       authorBadge: "防瞎编安全入口",
-      updatedAt: "2026-11-16",
+      updatedAt: todayShanghai,
       upvotes: 0,
       comments: 0,
       authorityLabel: "站内实搜入口",
@@ -1485,11 +2146,11 @@ export function buildHonestFallbackWorkspace(
       url: safePitfallSearch,
       authorName: "知乎站内直达检索",
       authorBadge: "防瞎编安全入口",
-      updatedAt: "2026-11-16",
+      updatedAt: todayShanghai,
       upvotes: 0,
       comments: 0,
       authorityLabel: "站内实搜入口",
-      excerpt: `买贵重装备或报班前，建议先点此去知乎搜一下过来人最近一年踩过的真坑。`
+      excerpt: "买贵重装备或报班前，建议先点此去知乎搜一下过来人最近一年踩过的真坑。"
     },
     C3: {
       id: "C3",
@@ -1497,11 +2158,11 @@ export function buildHonestFallbackWorkspace(
       url: safePracticeSearch,
       authorName: "知乎站内直达检索",
       authorBadge: "防瞎编安全入口",
-      updatedAt: "2026-11-16",
+      updatedAt: todayShanghai,
       upvotes: 0,
       comments: 0,
       authorityLabel: "站内实搜入口",
-      excerpt: `先花十来分钟查清硬性准入条件和安全规矩，别盲目囤一堆吃灰器材。`
+      excerpt: "先花十来分钟查清硬性准入条件和安全规矩，别盲目囤一堆吃灰器材。"
     },
     C4: {
       id: "C4",
@@ -1509,11 +2170,11 @@ export function buildHonestFallbackWorkspace(
       url: safeCommunitySearch,
       authorName: "知乎站内直达检索",
       authorBadge: "防瞎编安全入口",
-      updatedAt: "2026-11-16",
+      updatedAt: todayShanghai,
       upvotes: 0,
       comments: 0,
       authorityLabel: "站内实搜入口",
-      excerpt: `小众方向个体差异大，建议复制 05 版的提问草稿直接去知乎问问行家。`
+      excerpt: "小众方向个体差异大，建议复制 05 版的提问草稿直接去知乎问问行家。"
     }
   };
 
@@ -1523,8 +2184,14 @@ export function buildHonestFallbackWorkspace(
       query: cleanQuery,
       dataSourceMode: "search_fallback",
       generatedAt: new Date().toISOString(),
-      sampleSize: 4,
-      disclaimer: reasonHeadline
+      sampleSize: 0,
+      disclaimer: reasonHeadline,
+      aiRefinement: {
+        usedLlm: false,
+        model: "deterministic-fallback",
+        mode: "deterministic_fallback",
+        fallbackReason: reasonKind
+      }
     },
     routing: {
       topicCategory: category,
@@ -1545,25 +2212,13 @@ export function buildHonestFallbackWorkspace(
         citationIds: ["C1", "C2"]
       },
       useCasesChart: {
-        sampleSize: 4,
+        sampleSize: 0,
         countingMode: "exclusive_primary_use",
-        buckets: [
-          {
-            id: "niche_interest",
-            label: "小众兴趣探索与专业眼界拓展",
-            summary: "先通过知乎一手帖摸清门槛与安全规范，再决定要不要深入玩",
-            citationIds: ["C1", "C3", "C4"]
-          },
-          {
-            id: "pro_crossover",
-            label: "结合已有技能做细分方向尝试",
-            summary: "看看行家是怎么一步步入门的",
-            citationIds: ["C2"]
-          }
-        ]
+        buckets: []
       },
       timeline: {
-        lateOrNotSummary: `小众方向不讲什么“风口晚不晚”，关键是查清安全底线、合规要求和手头预算够不够支撑。`,
+        lateOrNotSummary:
+          "小众方向不讲什么“风口晚不晚”，关键是查清安全底线、合规要求和手头预算够不够支撑。",
         milestones: [
           {
             period: "第一步：先查门槛",
@@ -1599,22 +2254,9 @@ export function buildHonestFallbackWorkspace(
       ],
       feedbackPanel: {
         painPointsChart: {
-          sampleSize: 4,
+          sampleSize: 0,
           countingMode: "multi_mention_per_sample",
-          buckets: [
-            {
-              id: "cost_uncertainty",
-              label: "装备与场地花销因人而异，盲目买全套很容易吃灰",
-              summary: "先摸清底线再去租借或单次体验最划算",
-              citationIds: ["C1", "C2", "C4"]
-            },
-            {
-              id: "info_asymmetry",
-              label: "网上系统教程少，容易被夸张广告带偏预期",
-              summary: "多对照几位知乎老手的实话核实",
-              citationIds: ["C2", "C3"]
-            }
-          ]
+          buckets: []
         },
         costAndDuration: {
           isAvailable: false,
@@ -1637,7 +2279,8 @@ export function buildHonestFallbackWorkspace(
             {
               stanceTag: "稳妥做法",
               authorRole: "低成本探路建议",
-              point: `先花 10 分钟去知乎看 5 篇过来人实录，把具体疑问填进提问草稿礼貌请教行家，试错成本为零。`,
+              point:
+                "先花 10 分钟去知乎看 5 篇过来人实录，把具体疑问填进提问草稿礼貌请教行家，试错成本为零。",
               citationId: "C3"
             }
           ]
@@ -1680,9 +2323,9 @@ export function buildHonestFallbackWorkspace(
           budgetTags: ["zero", "paid"],
           estimatedMinutes: 15,
           microActionByTime: {
-            "10min": `点开本页的知乎搜索直达卡，翻看排在前 3 位的实名答主怎么说。`,
-            "30min": `把多位答主共同提到的硬性门槛和“千万别买”记在手机备忘录里。`,
-            "60min_plus": `对比不同答主说的起步花销，划掉明显的广告软文。`
+            "10min": "点开本页的知乎搜索直达卡，翻看排在前 3 位的实名答主怎么说。",
+            "30min": "把多位答主共同提到的硬性门槛和“千万别买”记在手机备忘录里。",
+            "60min_plus": "对比不同答主说的起步花销，划掉明显的广告软文。"
           },
           citationIds: ["C1", "C2"]
         },
@@ -1776,11 +2419,13 @@ export function buildHonestFallbackWorkspace(
 }
 
 /**
- * 核心检索编排器：
- * 优先级 1：3 份精编馆藏种子（自媒体 / 视频剪辑 / 吉他）→ 秒回馆藏种子（0 额度消耗）
- * 优先级 2：显式空态演示专词（「水下考古摄影」或 topicId === "cold" 无其它实搜词）→ 返回诚实留白示例
- * 优先级 3：命中本地磁盘缓存 `后端服务/.cache/实时检索缓存.json` → 秒回已缓存真实专刊（0 额度消耗）
- * 优先级 4：调用 `zhihuClient.searchZhihu(rawQuery, 10)` 拉取 10 篇真实知乎回答，构建 TopicWorkspace 并落盘缓存
+ * 核心检索编排器（五层查找 + Singleflight 请求合并）：
+ * ① 3 份精编馆藏种子（自媒体 / 视频剪辑 / 吉他）→ 0ms 秒回（0 额度、0 限流扣减）
+ *   （显式空态演示词「水下考古摄影」/ cold 返回诚实留白示例）
+ * ② 进程内存 LRU 缓存（上限 100 条 + 24h TTL + 同义词指针映射）→ 0ms 秒回
+ * ③ 磁盘 `.cache` / `DATA_CACHE_DIR` 缓存（命中后回填内存 LRU）→ 0 额度
+ * ④ 随仓 `预热实搜基线.json`（标记 aiRefinement.mode = "preheated_live"）→ 云容器冷启动即享 210 篇真帖
+ * ⑤ Singleflight (`inFlightResolveMap`) 合并并发同词实时搜索 → 仅真正穿透时触发限流扣减与上游检索
  */
 export async function orchestrateWorkspaceResolve(
   input: ResolveOrchestratorInput,
@@ -1792,7 +2437,7 @@ export async function orchestrateWorkspaceResolve(
   const rawQuery =
     (input.query || "").trim() || (isExplicitColdDemo ? "水下考古摄影" : "");
 
-  // 优先级 1：命中 3 份精编馆藏种子（除非是显式传入 cold 演示标识）
+  // ① 3 份精编馆藏种子
   if (!isExplicitColdDemo) {
     const matchedSeed = resolveCuratedSeed({ topicId: rawTopicId, query: rawQuery });
     if (matchedSeed) {
@@ -1804,7 +2449,7 @@ export async function orchestrateWorkspaceResolve(
     }
   }
 
-  // 优先级 2：显式演示防幻觉空态专词（仅限「水下考古摄影」或显式 topicId="cold"）
+  // 显式演示防幻觉空态专词（仅限「水下考古摄影」或显式 topicId="cold"）
   if (isExplicitColdDemo || COLD_DEMO_QUERIES.has(rawQuery)) {
     return {
       matchedBy: "honest_cold_fallback",
@@ -1814,86 +2459,141 @@ export async function orchestrateWorkspaceResolve(
     };
   }
 
-  // 优先级 3：检查本地磁盘缓存（默认 `后端服务/.cache/实时检索缓存.json` 或 DATA_CACHE_DIR，0 API 配额消耗！）
-  const cached = findCachedWorkspace(rawQuery, input.dataCacheDir);
-  if (cached) {
+  // ② 进程内存 LRU -> ③ 磁盘缓存 -> ④ 随仓预热实搜基线
+  const cachedHit = findWorkspaceFromCacheOrPreheated(rawQuery, input.dataCacheDir);
+  if (cachedHit) {
     return {
       matchedBy: "live_cache",
-      workspace: cached
+      workspace: cachedHit.workspace
     };
   }
 
-  // 优先级 4：调用知乎开放平台真实搜索接口（Count=10）并写入本地磁盘缓存
+  // ⑤ Singleflight 并发同词请求合并 + 上游知乎实时检索
   if (zhihuClient.isConfigured() && input.preferLiveSearch !== false) {
-    try {
-      const searchData = await zhihuClient.searchZhihu(rawQuery, 10);
-      const validItems = (searchData.Items || []).filter(
-        (it) => it && it.Url && (it.Title || it.ContentText)
-      );
+    const scopeKey = resolveCacheDirPath(input.dataCacheDir);
+    const normKey = normalizeLiveQueryKey(rawQuery) || rawQuery.toLowerCase();
+    const flightKey = `${scopeKey}::${normKey}`;
 
-      if (validItems.length > 0) {
-        const extraGroups: ExtraQuestionAnswerInput[] = [];
-        const firstQuestionItem = validItems.find((it) =>
-          /https:\/\/www\.zhihu\.com\/question\/\d+/i.test(it.Url || "")
+    const existingFlight = inFlightResolveMap.get(flightKey);
+    if (existingFlight) {
+      const shared = await existingFlight;
+      return {
+        ...shared,
+        workspace: hydrateCachedWorkspace(rawQuery, shared.workspace)
+      };
+    }
+
+    // 仅真正穿透发起上游实时检索时才扣减限流桶
+    if (input.beforeLiveSearch) {
+      const check = input.beforeLiveSearch();
+      if (!check.allowed) {
+        throw new RateLimitRejectedError(
+          check.reason || "当前请求过于频繁，请稍候再试",
+          check.retryAfterSeconds ?? 10
         );
-        if (firstQuestionItem) {
-          const qMatch = firstQuestionItem.Url.match(/https:\/\/www\.zhihu\.com\/question\/\d+/i);
-          if (qMatch) {
-            try {
-              const qaData = await zhihuClient.getQuestionAnswers(qMatch[0], { limit: 30 });
-              if (qaData?.Items && qaData.Items.length > 0) {
-                extraGroups.push({
-                  questionUrl: qMatch[0],
-                  questionTitle: cleanZhihuTitle(firstQuestionItem.Title) || rawQuery,
-                  items: qaData.Items
-                });
+      }
+    }
+
+    const flightPromise = (async (): Promise<ResolveOrchestratorResult> => {
+      try {
+        const searchData = await zhihuClient.searchZhihu(rawQuery, 10);
+        const validItems = (searchData.Items || []).filter(
+          (it) => it && it.Url && (it.Title || it.ContentText)
+        );
+
+        if (validItems.length > 0) {
+          const extraGroups: ExtraQuestionAnswerInput[] = [];
+          const bestQuestionItem = pickBestQuestionItem(validItems, rawQuery);
+          if (bestQuestionItem) {
+            const qMatch = bestQuestionItem.Url.match(/https:\/\/www\.zhihu\.com\/question\/\d+/i);
+            if (qMatch) {
+              try {
+                const qaData = await zhihuClient.getQuestionAnswers(qMatch[0], { limit: 30 });
+                if (qaData?.Items && qaData.Items.length > 0) {
+                  extraGroups.push({
+                    questionUrl: qMatch[0],
+                    questionTitle: cleanZhihuTitle(bestQuestionItem.Title) || rawQuery,
+                    items: qaData.Items
+                  });
+                }
+              } catch {
+                // 若问题回答补充接口受限，保留已拿到的知乎搜索真帖平稳生成
               }
-            } catch {
-              // 若问题回答补充接口受限，保留已拿到的知乎搜索真帖平稳生成
             }
           }
+
+          // 补调知乎问题推荐接口，为 05 版交流出口注入真实待答问题卡（容错降级不影响主链路）
+          let recommendedQuestions: QuestionRecommendationItem[] = [];
+          try {
+            const recData = await zhihuClient.getQuestionRecommendations(rawQuery, 5);
+            if (Array.isArray(recData?.Items) && recData.Items.length > 0) {
+              recommendedQuestions = recData.Items;
+            }
+          } catch {
+            recommendedQuestions = [];
+          }
+
+          const built = buildLiveWorkspaceFromSearchItems(
+            rawQuery,
+            validItems,
+            extraGroups,
+            recommendedQuestions
+          );
+          const refined = await refineWorkspaceWithKanshanLlm(
+            rawQuery,
+            built,
+            input.llmConfigOverride,
+            { clientIp: input.clientIp }
+          );
+          const extraVerifiedUrls = recommendedQuestions
+            .map((r) => (r?.Url || "").trim())
+            .filter(Boolean);
+          const sanitized = demotePromotionalCitationsInWorkspace(
+            sanitizeTopicWorkspace(refined, extraVerifiedUrls)
+          );
+          writeLiveCacheEntry(rawQuery, sanitized, input.dataCacheDir);
+          return {
+            matchedBy: "live_search",
+            workspace: sanitized
+          };
         }
 
-        const built = buildLiveWorkspaceFromSearchItems(rawQuery, validItems, extraGroups);
-        const refined = await refineWorkspaceWithKanshanLlm(
-          rawQuery,
-          built,
-          input.llmConfigOverride
-        );
-        const sanitized = sanitizeTopicWorkspace(refined);
-        writeLiveCacheEntry(rawQuery, sanitized, input.dataCacheDir);
         return {
-          matchedBy: "live_search",
-          workspace: sanitized
+          matchedBy: "honest_cold_fallback",
+          workspace: sanitizeTopicWorkspace(
+            buildHonestFallbackWorkspace(rawQuery, "empty_search")
+          )
+        };
+      } catch (err) {
+        const isQuotaErr =
+          err instanceof ZhihuPlatformError &&
+          (err.isRateLimited || err.code === 30001 || err.code === 30002 || err.httpStatus === 429);
+        return {
+          matchedBy: "honest_cold_fallback",
+          workspace: sanitizeTopicWorkspace(
+            buildHonestFallbackWorkspace(
+              rawQuery,
+              isQuotaErr ? "quota_exhausted" : "empty_search"
+            )
+          )
         };
       }
+    })();
 
+    inFlightResolveMap.set(flightKey, flightPromise);
+    try {
+      const settled = await flightPromise;
       return {
-        matchedBy: "honest_cold_fallback",
-        workspace: sanitizeTopicWorkspace(
-          buildHonestFallbackWorkspace(rawQuery, "empty_search")
-        )
+        ...settled,
+        workspace: structuredClone(settled.workspace)
       };
-    } catch (err) {
-      const isQuotaErr =
-        err instanceof ZhihuPlatformError &&
-        (err.isRateLimited || err.code === 30001 || err.code === 30002 || err.httpStatus === 429);
-      return {
-        matchedBy: "honest_cold_fallback",
-        workspace: sanitizeTopicWorkspace(
-          buildHonestFallbackWorkspace(
-            rawQuery,
-            isQuotaErr ? "quota_exhausted" : "empty_search"
-          )
-        )
-      };
+    } finally {
+      inFlightResolveMap.delete(flightKey);
     }
   }
 
   return {
     matchedBy: "honest_cold_fallback",
-    workspace: sanitizeTopicWorkspace(
-      buildHonestFallbackWorkspace(rawQuery, "empty_search")
-    )
+    workspace: sanitizeTopicWorkspace(buildHonestFallbackWorkspace(rawQuery, "empty_search"))
   };
 }

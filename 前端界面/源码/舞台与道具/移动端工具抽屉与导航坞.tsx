@@ -38,6 +38,8 @@ export interface MobileThumbDockAndSheetProps {
   onToggleRollPicker: () => void;
   onReplayIntro: () => void;
   onToggleOrient: () => void;
+  aiAskOpen: boolean;
+  onToggleAiAsk: () => void;
 }
 
 export const MobileThumbDockAndSheet: React.FC<MobileThumbDockAndSheetProps> = ({
@@ -57,7 +59,9 @@ export const MobileThumbDockAndSheet: React.FC<MobileThumbDockAndSheetProps> = (
   onLogout,
   onToggleRollPicker,
   onReplayIntro,
-  onToggleOrient
+  onToggleOrient,
+  aiAskOpen,
+  onToggleAiAsk
 }) => {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetRendered, setSheetRendered] = useState(false);
@@ -203,6 +207,29 @@ export const MobileThumbDockAndSheet: React.FC<MobileThumbDockAndSheetProps> = (
             </header>
 
             <div className="mobile-sheet-body">
+              {/* 0. 问总编 · 知乎直答 AI 追问 */}
+              <button
+                type="button"
+                className={`mobile-sheet-action-row is-featured${aiAskOpen ? " is-active" : ""}`}
+                onClick={() => {
+                  closeSheet();
+                  onToggleAiAsk();
+                }}
+              >
+                <div className="mobile-sheet-row-main">
+                  <span className="mobile-sheet-row-title">
+                    {aiAskOpen ? "收起报角批注签 · 问总编" : "问总编 · AI 追问（知乎直答）"}
+                  </span>
+                  <span className="mobile-sheet-row-desc">
+                    自动带入当前课题与五维条件，回答附带可点击知乎原帖角标
+                  </span>
+                </div>
+                <span className="mobile-sheet-row-badge">
+                  <span>AI 追问</span>
+                  <ArrowRightIcon />
+                </span>
+              </button>
+
               {/* 1. 查看当前课题全部 N 篇知乎原帖库 */}
               <button
                 type="button"

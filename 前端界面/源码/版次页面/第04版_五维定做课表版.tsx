@@ -5,9 +5,11 @@ import type {
   BudgetTag,
   CitationItem,
   EditionCode,
+  HotTopicItem,
   LearnerLevelKey,
   OrientMode,
   PresetTopicKey,
+  RecentTopicRecord,
   SessionDurationKey,
   TargetGoalTag,
   TopicWorkspace
@@ -64,6 +66,10 @@ export interface Edition04SyllabusPageProps {
   topicKey: PresetTopicKey;
   coldQuery: string;
   isSearching?: boolean;
+  workspaceReady?: boolean;
+  recentTopics?: RecentTopicRecord[];
+  hotTopics?: HotTopicItem[];
+  onCancelSearch?: () => void;
   hasHistory: boolean;
   brandLogo?: BrandLogoKey;
   onOpenLogoPicker?: () => void;
@@ -72,6 +78,10 @@ export interface Edition04SyllabusPageProps {
   onUpdateFiveDim: (partial: Partial<FiveDimCustomizationState>) => void;
   onToggleNodeCheckin: (nodeId: string) => void;
   onResetTopicCheckins: () => void;
+  onCopyScheduleMd?: () => void;
+  onExportClippingCard?: () => void;
+  isExportingClipping?: boolean;
+  onOpenAiAsk?: () => void;
   onOpenCourseNode: (nodeId: string) => void;
   onDrillEdition: (ed: EditionCode) => void;
   onOpenCitation: (cid: string) => void;
@@ -91,6 +101,10 @@ export const Edition04SyllabusPage: React.FC<Edition04SyllabusPageProps> = ({
   topicKey,
   coldQuery,
   isSearching = false,
+  workspaceReady = true,
+  recentTopics = [],
+  hotTopics = [],
+  onCancelSearch,
   hasHistory,
   brandLogo,
   onOpenLogoPicker,
@@ -99,6 +113,10 @@ export const Edition04SyllabusPage: React.FC<Edition04SyllabusPageProps> = ({
   onUpdateFiveDim,
   onToggleNodeCheckin,
   onResetTopicCheckins,
+  onCopyScheduleMd,
+  onExportClippingCard,
+  isExportingClipping = false,
+  onOpenAiAsk,
   onOpenCourseNode,
   onDrillEdition,
   onOpenCitation,
@@ -432,19 +450,54 @@ export const Edition04SyllabusPage: React.FC<Edition04SyllabusPageProps> = ({
         data-cc-zone="ed04-cycle"
       >
         <div className="mod-head">
-          <div className="mod-head-left">
+          <div className="mod-head-left" style={{ minWidth: 0 }}>
             <SectionOrderStamp num="02" tone="ink" size="inner" />
             <h3 className="mod-title">{copy.ed04.cycleTitle}</h3>
           </div>
-          <button
-            type="button"
-            className="action-btn is-ghost"
-            id="btnResetStamps"
-            style={{ fontSize: "11.5px" }}
-            onClick={onResetTopicCheckins}
-          >
-            清空打卡
-          </button>
+          <div className="ed04-head-actions">
+            {onCopyScheduleMd && (
+              <button
+                type="button"
+                className="action-btn is-ghost ed04-mini-btn"
+                id="btnCopyScheduleMd"
+                title="一键复制含五维画像与知乎出处的 Markdown 课表"
+                onClick={onCopyScheduleMd}
+              >
+                复制课表
+              </button>
+            )}
+            {onExportClippingCard && (
+              <button
+                type="button"
+                className="action-btn is-ghost ed04-mini-btn"
+                id="btnExportClippingPng"
+                disabled={isExportingClipping}
+                title="生成复古亚麻竖版学习剪报卡 PNG 下载"
+                onClick={onExportClippingCard}
+              >
+                {isExportingClipping ? "制卡中…" : "存剪报卡"}
+              </button>
+            )}
+            {onOpenAiAsk && (
+              <button
+                type="button"
+                className="action-btn is-ghost ed04-mini-btn is-ai-accent"
+                id="btnEd04AiAsk"
+                title="带入当前五维条件向总编室知乎直答 AI 追问"
+                onClick={onOpenAiAsk}
+              >
+                问总编
+              </button>
+            )}
+            <button
+              type="button"
+              className="action-btn is-ghost ed04-mini-btn"
+              id="btnResetStamps"
+              onClick={onResetTopicCheckins}
+            >
+              清空打卡
+            </button>
+          </div>
         </div>
 
         {schedule.isDurationAvailable ? (
@@ -872,6 +925,10 @@ export const Edition04SyllabusPage: React.FC<Edition04SyllabusPageProps> = ({
       topicKey={topicKey}
       coldQuery={coldQuery}
       isSearching={isSearching}
+      workspaceReady={workspaceReady}
+      recentTopics={recentTopics}
+      hotTopics={hotTopics}
+      onCancelSearch={onCancelSearch}
       hasHistory={hasHistory}
       brandLogo={brandLogo}
       onOpenLogoPicker={onOpenLogoPicker}

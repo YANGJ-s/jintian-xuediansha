@@ -14,6 +14,9 @@
     "build": "npm run build --workspace=jintian-xuediansha-backend && npm run build --workspace=jintian-xuediansha-frontend",
     "start": "npm run start --workspace=jintian-xuediansha-backend",
     "typecheck": "npm run typecheck --workspace=jintian-xuediansha-backend && npm run typecheck --workspace=jintian-xuediansha-frontend",
+    "test": "npm run test --workspace=jintian-xuediansha-backend",
+    "smoke": "node -e \"const base='http://localhost:'+(process.env.PORT||3001);Promise.all([fetch(base+'/api/health').then(r=>r.json()),fetch(base+'/api/workspace/seeds').then(r=>r.json()),fetch(base+'/api/discover/hot-topics').then(r=>r.json())]).then(([h,s,hot])=>{console.log(JSON.stringify({healthOk:h.ok,seedsHealthy:h.seedsHealthy,preheatedTopicsCount:h.preheatedTopicsCount,cacheWritable:h.cacheWritable,llmCircuitOpen:h.llmCircuitOpen,seedsCount:s.totalSeeds,hotSource:hot.source,hotCount:hot.items?.length||0},null,2));process.exit(h.ok&&s.ok&&hot.ok?0:1)}).catch(e=>{console.error(e.message);process.exit(1)})\"",
+    "pack:release": "node 脚本/打包发布包.mjs",
     "healthcheck": "node -e \"fetch('http://localhost:'+(process.env.PORT||3001)+'/api/health').then(r=>r.json()).then(d=>{console.log(JSON.stringify(d,null,2));process.exit(d.ok?0:1)}).catch(e=>{console.error(e.message);process.exit(1)})\""
   },
   "devDependencies": {

@@ -5,8 +5,10 @@ import type {
   BroadsheetRouteState,
   CitationItem,
   EditionCode,
+  HotTopicItem,
   OrientMode,
   PresetTopicKey,
+  RecentTopicRecord,
   TopicWorkspace
 } from "../数据类型/专刊契约";
 import { BrandLogoSvg, DEFAULT_BRAND_LOGO } from "../样式与资源/品牌徽标库";
@@ -29,7 +31,11 @@ import {
   extractMoneyHeadline,
   stripExampleTag
 } from "../状态管理/本地定制与计量引擎";
-import { buildSafeZhihuSearchUrlClient, getTopicArt } from "../状态管理/专刊数据适配器";
+import {
+  buildSafeZhihuSearchUrlClient,
+  getAiRefinementBadge,
+  getTopicArt
+} from "../状态管理/专刊数据适配器";
 import { getCategoryUiCopy, resolveTopicCategory } from "../状态管理/课题分类文案字典";
 import {
   activateOnKey,
@@ -51,6 +57,10 @@ export interface Edition00FrontPageProps {
   topicKey: PresetTopicKey;
   coldQuery: string;
   isSearching?: boolean;
+  workspaceReady?: boolean;
+  recentTopics?: RecentTopicRecord[];
+  hotTopics?: HotTopicItem[];
+  onCancelSearch?: () => void;
   hasHistory: boolean;
   fiveDim: FiveDimCustomizationState;
   icebreakerText: string;
@@ -80,6 +90,10 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
   topicKey,
   coldQuery,
   isSearching = false,
+  workspaceReady = true,
+  recentTopics = [],
+  hotTopics = [],
+  onCancelSearch,
   hasHistory,
   fiveDim,
   icebreakerText,
@@ -443,6 +457,9 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
           topicKey={topicKey}
           coldQuery={coldQuery}
           isSearching={isSearching}
+          recentTopics={recentTopics}
+          hotTopics={hotTopics}
+          onCancelSearch={onCancelSearch}
           onSubmitQuery={onSubmitSearchQuery}
           onSelectPresetTopic={onSelectPresetTopic}
           onOpenNewsstand={onOpenNewsstand}
@@ -727,6 +744,10 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
         topicKey={topicKey}
         coldQuery={coldQuery}
         isSearching={isSearching}
+        workspaceReady={workspaceReady}
+        recentTopics={recentTopics}
+        hotTopics={hotTopics}
+        onCancelSearch={onCancelSearch}
         hasHistory={hasHistory}
         brandLogo={brandLogo}
         onOpenLogoPicker={onOpenLogoPicker}
@@ -747,13 +768,7 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
   }
 
   // ==================== 电脑横版 00 头版（古典雕版斜体序号 + 无框呼吸感 + 6–7 篇真实知乎原帖直排） ====================
-  const modeSourceLabel =
-    workspace.meta.dataSourceMode === "seed"
-      ? "精编知乎真帖馆藏"
-      : workspace.meta.dataSourceMode === "live"
-        ? "知乎开放平台实时真帖"
-        : "诚实留白防瞎编示例";
-
+  const aiBadge = getAiRefinementBadge(workspace.meta);
   const isAuthed = Boolean(authState?.authenticated && authState.user);
 
   const renderBroadsheetBars = (arr: typeof useBuckets, kind: "use" | "pain") => {
@@ -811,9 +826,21 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
           </span>
           <span className="masthead-folio-center">那件一直想学的事，随时都能开始</span>
           <span className="masthead-folio-right">
-            {isSearching
-              ? "正在翻检知乎真帖…"
-              : `共汇总 ${workspace.meta.sampleSize} 篇知乎出处 · ${modeSourceLabel}`}
+            {isSearching ? (
+              "正在翻检知乎真帖…"
+            ) : !workspaceReady ? (
+              "正在装载知乎真帖…"
+            ) : (
+              <>
+                <span>共汇总 {workspace.meta.sampleSize} 篇知乎出处</span>
+                <span
+                  className={`ai-refinement-micro-badge is-${aiBadge.tone}`}
+                  title={aiBadge.title}
+                >
+                  {aiBadge.label}
+                </span>
+              </>
+            )}
           </span>
         </div>
 
@@ -914,7 +941,16 @@ export const Edition00FrontPage: React.FC<Edition00FrontPageProps> = ({
               {isSearching ? (
                 <span className="ear-stamp-label search-live-status" role="status" aria-live="polite">
                   <span className="search-live-pulse" aria-hidden="true" />
-                  <span>正在翻检知乎真帖与精炼脉络…</span>
+                  <span>正在翻检知乎真帖…</span>
+                  {onCancelSearch && (
+                    <button
+                      type="button"
+                      className="search-cancel-inline-btn"
+                      onClick={onCancelSearch}
+                    >
+                      取消
+                    </button>
+                  )}
                 </span>
               ) : (
                 <span className="ear-stamp-label">想学点啥？搜知乎真话</span>

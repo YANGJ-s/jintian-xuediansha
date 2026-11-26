@@ -4,6 +4,7 @@ import {
   type AppEnvConfig
 } from "../环境配置.js";
 import type {
+  AiRefinementMeta,
   BudgetTag,
   ChartBucket,
   CitationItem,
@@ -18,11 +19,24 @@ import type {
   TopicCategory,
   TopicWorkspace
 } from "../数据类型/专刊契约.js";
-import { buildSafeZhihuSearchUrl } from "../管线/确定性防幻觉校验器.js";
+import {
+  buildSafeZhihuSearchUrl,
+  detectPromotionalSoftAd
+} from "../管线/确定性防幻觉校验器.js";
+import {
+  enqueueZhihuPlatformTask,
+  isZhidaCircuitOpen,
+  shouldTripZhidaCircuit,
+  tripZhidaCircuit
+} from "./知乎开放平台客户端.js";
+import { RateLimitTokenBucket, sharedRateLimiter } from "./限流令牌桶.js";
 
 export const DEFAULT_KANSHAN_MODEL = "glm-5";
 export const DEFAULT_ZHIDA_MODEL = "zhida-fast-1p5";
 export const KANSHAN_LLM_TIMEOUT_MS = 22_000;
+export const WORKSPACE_ASK_TIMEOUT_MS = 16_000;
+export const TOP_CITATIONS_FOR_LLM = 12;
+export const LLM_EXCERPT_MAX_CHARS = 380;
 
 interface GroundedCitationDigest {
   id: string;
@@ -33,6 +47,8 @@ interface GroundedCitationDigest {
 }
 
 interface OpenAiCompatibleChatResponse {
+  Code?: number;
+  Message?: string;
   choices?: Array<{
     message?: {
       content?: string | Array<{ type?: string; text?: string }>;
@@ -40,6 +56,7 @@ interface OpenAiCompatibleChatResponse {
   }>;
   error?: {
     message?: string;
+    code?: string | number;
   };
 }
 
@@ -213,6 +230,46 @@ function cleanStringList(raw: unknown, minLen = 2, maxItems = 4): string[] {
   return result;
 }
 
+/**
+ * 精选 Top 12 篇高信息密度原帖（优先非商业软文、高赞同、内容充实），单篇放宽至 380 字，显著缩短大模型延迟
+ */
+export function selectHighDensityCitationsForLlm(
+  citations: CitationItem[],
+  topN = TOP_CITATIONS_FOR_LLM,
+  focusTerms: string[] = []
+): CitationItem[] {
+  const loweredTerms = focusTerms.map((t) => t.toLowerCase()).filter((t) => t.length >= 2);
+
+  return [...citations]
+    .map((item) => {
+      const promo = detectPromotionalSoftAd({
+        title: item.title,
+        excerpt: item.excerpt,
+        authorName: item.authorName,
+        authorBadge: item.authorBadge
+      });
+      const text = `${item.title} ${item.excerpt}`.toLowerCase();
+      let score = 0;
+      if (promo.isPromotional) {
+        score -= 80;
+      }
+      score += Math.log10((item.upvotes || 0) + 1) * 22;
+      score += Math.log10((item.comments || 0) + 1) * 6;
+      score += Math.min(cleanZhihuContentText(item.excerpt).length, LLM_EXCERPT_MAX_CHARS) / 14;
+      if (/\d/.test(text)) score += 4;
+      if (/避坑|建议|新手|入门|步骤|预算|小时|分钟|个月|千万别|推荐/.test(text)) score += 6;
+      for (const term of loweredTerms) {
+        if (text.includes(term)) {
+          score += 18;
+        }
+      }
+      return { item, score };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, topN)
+    .map((x) => x.item);
+}
+
 function buildRefinementPrompts(
   cleanQuery: string,
   digests: GroundedCitationDigest[]
@@ -318,12 +375,14 @@ function buildRefinementPrompts(
  * 铁血合并与回退护栏：
  * 1. baseWorkspace.citations 100% 锁死原样保留；
  * 2. 逐字段校验非空合法性与真实 citationIds 归属，任何空桶或越界字段回退 baseWorkspace 确定性结果；
- * 3. 工具外链一律由知乎站内安全搜索链接承接，绝不信任大模型输出的外部 URL。
+ * 3. 工具外链一律由知乎站内安全搜索链接承接，绝不信任大模型输出的外部 URL；
+ * 4. 写入显性 workspace.meta.aiRefinement 溯源元数据。
  */
 export function mergeGroundedRefinement(
   cleanQuery: string,
   baseWorkspace: TopicWorkspace,
-  rawPayload: Record<string, unknown>
+  rawPayload: Record<string, unknown>,
+  aiMeta?: AiRefinementMeta
 ): TopicWorkspace {
   const lockedCitations = structuredClone(baseWorkspace.citations);
   const validCitationIds = new Set(Object.keys(lockedCitations));
@@ -718,6 +777,10 @@ export function mergeGroundedRefinement(
 
   return {
     ...baseWorkspace,
+    meta: {
+      ...baseWorkspace.meta,
+      ...(aiMeta ? { aiRefinement: aiMeta } : baseWorkspace.meta.aiRefinement ? { aiRefinement: baseWorkspace.meta.aiRefinement } : {})
+    },
     routing: {
       ...baseWorkspace.routing,
       topicCategory: nextCategory,
@@ -753,35 +816,190 @@ export function mergeGroundedRefinement(
   };
 }
 
+function attachFallbackAiMeta(
+  baseWorkspace: TopicWorkspace,
+  model: string,
+  startedAt: number,
+  fallbackReason: string
+): TopicWorkspace {
+  return {
+    ...baseWorkspace,
+    meta: {
+      ...baseWorkspace.meta,
+      aiRefinement: {
+        usedLlm: false,
+        model: model || "deterministic-extractor",
+        mode: "deterministic_fallback",
+        latencyMs: Math.max(0, Date.now() - startedAt),
+        fallbackReason
+      }
+    }
+  };
+}
+
+async function invokeChatCompletionText(params: {
+  endpoint: string;
+  apiKey: string;
+  model: string;
+  isZhihuZhidaEndpoint: boolean;
+  systemPrompt: string;
+  userPrompt: string;
+  timeoutMs: number;
+  clientIp?: string;
+  rateLimiter?: RateLimitTokenBucket;
+}): Promise<{ ok: true; text: string } | { ok: false; fallbackReason: string }> {
+  const {
+    endpoint,
+    apiKey,
+    model,
+    isZhihuZhidaEndpoint,
+    systemPrompt,
+    userPrompt,
+    timeoutMs,
+    clientIp = "system_llm",
+    rateLimiter = sharedRateLimiter
+  } = params;
+
+  if (isZhihuZhidaEndpoint) {
+    if (isZhidaCircuitOpen()) {
+      return { ok: false, fallbackReason: "zhida_circuit_open" };
+    }
+    const bucketCheck = rateLimiter.tryConsume("zhida_agent", clientIp);
+    if (!bucketCheck.allowed) {
+      return { ok: false, fallbackReason: "zhida_rate_limited" };
+    }
+  }
+
+  const executeHttpCall = async (): Promise<
+    { ok: true; text: string } | { ok: false; fallbackReason: string }
+  > => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
+    timer.unref?.();
+
+    try {
+      const requestHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: `Bearer ${apiKey}`
+      };
+      if (isZhihuZhidaEndpoint) {
+        requestHeaders["X-Request-Timestamp"] = Math.floor(Date.now() / 1000).toString();
+      }
+
+      const requestBody = isZhihuZhidaEndpoint
+        ? {
+            model,
+            stream: false,
+            messages: [{ role: "user", content: `${systemPrompt}\n\n${userPrompt}` }]
+          }
+        : {
+            model,
+            temperature: 0.2,
+            stream: false,
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userPrompt }
+            ]
+          };
+
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: requestHeaders,
+        body: JSON.stringify(requestBody),
+        signal: controller.signal
+      });
+
+      const rawText = await response.text();
+      let data: OpenAiCompatibleChatResponse | null = null;
+      try {
+        data = JSON.parse(rawText) as OpenAiCompatibleChatResponse;
+      } catch {
+        data = null;
+      }
+
+      const errCode = data?.error?.code ?? data?.Code;
+      if (
+        !response.ok ||
+        data?.error ||
+        (typeof data?.Code === "number" && data.Code !== 0)
+      ) {
+        if (isZhihuZhidaEndpoint && shouldTripZhidaCircuit(response.status, errCode)) {
+          tripZhidaCircuit(`HTTP_${response.status}_CODE_${String(errCode ?? "unknown")}`);
+        }
+        const reason = `upstream_http_${response.status}${errCode !== undefined ? `_code_${String(errCode)}` : ""}`;
+        console.warn(`[今天学点啥·大模型通道] 上游返回异常，已回退本地确定性引擎 (${reason})`);
+        return { ok: false, fallbackReason: reason };
+      }
+
+      const rawContent = data?.choices?.[0]?.message?.content;
+      let contentText = "";
+      if (typeof rawContent === "string") {
+        contentText = rawContent;
+      } else if (Array.isArray(rawContent)) {
+        contentText = rawContent
+          .map((part) => (part && typeof part.text === "string" ? part.text : ""))
+          .join("\n");
+      }
+
+      if (!contentText.trim()) {
+        console.warn("[今天学点啥·大模型通道] 上游返回空文本，已回退本地确定性引擎");
+        return { ok: false, fallbackReason: "empty_llm_content" };
+      }
+
+      return { ok: true, text: contentText };
+    } catch (err) {
+      const isAbort = err instanceof Error && err.name === "AbortError";
+      const reason = isAbort ? "llm_timeout" : "llm_network_error";
+      console.warn(
+        `[今天学点啥·大模型通道] 请求异常 (${reason}):`,
+        err instanceof Error ? err.message.slice(0, 120) : "unknown"
+      );
+      return { ok: false, fallbackReason: reason };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // 直连 developer.zhihu.com 时必须经过进程内统一 1600ms 串行节流队列
+  return isZhihuZhidaEndpoint ? enqueueZhihuPlatformTask(executeHttpCall) : executeHttpCall();
+}
+
 /**
- * 调用看山工作台（OpenAI 兼容 Chat Completions 接口）对实时检索结果做受控大白话精炼。
- * - 若未配置 Base URL 或 API Key：0ms 原样返回 baseWorkspace；
- * - 任何网络波动、超时（14s）、HTTP 非 200 或 JSON 解析异常：一律静默捕获并原样返回 baseWorkspace。
+ * 调用看山工作台 / 知乎直答（OpenAI 兼容 Chat Completions 接口）对实时检索结果做受控大白话精炼。
+ * - 精选 Top 12 篇高信息密度原帖（单篇放宽至 380 字）降低延迟；
+ * - 复用 ZHIHU_ACCESS_SECRET 直连 developer.zhihu.com 时自动进入统一 1600ms 节流队列 + zhida_agent 令牌桶 + 10 分钟熔断冷却；
+ * - 无论成功或回退均写入显性 workspace.meta.aiRefinement 溯源元数据。
  */
 export async function refineWorkspaceWithKanshanLlm(
   rawQuery: string,
   baseWorkspace: TopicWorkspace,
-  cfgOverride?: Partial<AppEnvConfig>
+  cfgOverride?: Partial<AppEnvConfig>,
+  options?: { clientIp?: string; rateLimiter?: RateLimitTokenBucket }
 ): Promise<TopicWorkspace> {
+  const startedAt = Date.now();
   const cfg: AppEnvConfig = {
     ...loadEnvConfig(),
     ...cfgOverride
   };
 
   if (!isKanshanConfigured(cfg)) {
-    return baseWorkspace;
+    return attachFallbackAiMeta(baseWorkspace, "deterministic-extractor", startedAt, "llm_not_configured");
   }
 
-  const cleanQuery = cleanZhihuContentText(rawQuery || baseWorkspace.meta.query) || baseWorkspace.meta.query;
+  const cleanQuery =
+    cleanZhihuContentText(rawQuery || baseWorkspace.meta.query) || baseWorkspace.meta.query;
   const citationEntries = Object.values(baseWorkspace.citations || {});
   if (citationEntries.length === 0) {
-    return baseWorkspace;
+    return attachFallbackAiMeta(baseWorkspace, "deterministic-extractor", startedAt, "empty_citations");
   }
 
   const endpoint = buildChatCompletionsEndpoint(cfg.kanshanLlmBaseUrl);
   const effectiveApiKey = resolveEffectiveKanshanApiKey(cfg);
   if (!endpoint || !effectiveApiKey) {
-    return baseWorkspace;
+    return attachFallbackAiMeta(baseWorkspace, "deterministic-extractor", startedAt, "llm_not_configured");
   }
 
   const isZhihuZhidaEndpoint = /developer\.zhihu\.com/i.test(endpoint);
@@ -789,89 +1007,361 @@ export async function refineWorkspaceWithKanshanLlm(
     (cfg.kanshanLlmModel || "").trim() ||
     (isZhihuZhidaEndpoint ? DEFAULT_ZHIDA_MODEL : DEFAULT_KANSHAN_MODEL);
 
-  const digests: GroundedCitationDigest[] = citationEntries.map((item: CitationItem) => ({
+  const topCitations = selectHighDensityCitationsForLlm(citationEntries, TOP_CITATIONS_FOR_LLM);
+  const digests: GroundedCitationDigest[] = topCitations.map((item: CitationItem) => ({
     id: item.id,
     title: cleanZhihuContentText(item.title)
       .replace(/\s*-\s*知乎\s*$/i, "")
       .slice(0, 96),
     authorName: cleanZhihuContentText(item.authorName).slice(0, 32),
     upvotes: Number.isFinite(item.upvotes) ? item.upvotes : 0,
-    excerpt: cleanZhihuContentText(item.excerpt).slice(0, 228)
+    excerpt: cleanZhihuContentText(item.excerpt).slice(0, LLM_EXCERPT_MAX_CHARS)
   }));
 
   const { systemPrompt, userPrompt } = buildRefinementPrompts(cleanQuery, digests);
+  const callResult = await invokeChatCompletionText({
+    endpoint,
+    apiKey: effectiveApiKey,
+    model,
+    isZhihuZhidaEndpoint,
+    systemPrompt,
+    userPrompt,
+    timeoutMs: KANSHAN_LLM_TIMEOUT_MS,
+    clientIp: options?.clientIp || "system_refine",
+    rateLimiter: options?.rateLimiter
+  });
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, KANSHAN_LLM_TIMEOUT_MS);
-  timer.unref?.();
-
-  try {
-    const requestHeaders: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      Authorization: `Bearer ${effectiveApiKey}`
-    };
-    if (isZhihuZhidaEndpoint) {
-      requestHeaders["X-Request-Timestamp"] = Math.floor(Date.now() / 1000).toString();
-    }
-
-    const requestBody = isZhihuZhidaEndpoint
-      ? {
-          model,
-          stream: false,
-          messages: [{ role: "user", content: `${systemPrompt}\n\n${userPrompt}` }]
-        }
-      : {
-          model,
-          temperature: 0.2,
-          stream: false,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt }
-          ]
-        };
-
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: requestHeaders,
-      body: JSON.stringify(requestBody),
-      signal: controller.signal
-    });
-
-    if (!response.ok) {
-      return baseWorkspace;
-    }
-
-    const data = (await response.json()) as OpenAiCompatibleChatResponse;
-    if (data?.error) {
-      return baseWorkspace;
-    }
-
-    const rawContent = data?.choices?.[0]?.message?.content;
-    let contentText = "";
-    if (typeof rawContent === "string") {
-      contentText = rawContent;
-    } else if (Array.isArray(rawContent)) {
-      contentText = rawContent
-        .map((part) => (part && typeof part.text === "string" ? part.text : ""))
-        .join("\n");
-    }
-
-    if (!contentText.trim()) {
-      return baseWorkspace;
-    }
-
-    const parsedJson = parseLlmJsonPayload(contentText);
-    if (!parsedJson) {
-      return baseWorkspace;
-    }
-
-    return mergeGroundedRefinement(cleanQuery, baseWorkspace, parsedJson);
-  } catch {
-    return baseWorkspace;
-  } finally {
-    clearTimeout(timer);
+  if (!callResult.ok) {
+    return attachFallbackAiMeta(baseWorkspace, model, startedAt, callResult.fallbackReason);
   }
+
+  const parsedJson = parseLlmJsonPayload(callResult.text);
+  if (!parsedJson) {
+    console.warn("[今天学点啥·大模型通道] 模型输出未解析为合法 JSON，已回退本地确定性引擎");
+    return attachFallbackAiMeta(baseWorkspace, model, startedAt, "invalid_llm_json");
+  }
+
+  return mergeGroundedRefinement(cleanQuery, baseWorkspace, parsedJson, {
+    usedLlm: true,
+    model,
+    mode: "zhida_refined",
+    latencyMs: Math.max(0, Date.now() - startedAt)
+  });
+}
+
+/* ============================================================================
+ * POST /api/workspace/ask：带五维条件 + 本专刊真实 [Ck] 样本的 AI 原帖追问引擎
+ * ============================================================================ */
+
+export interface FiveDimAskProfile {
+  level?: string;
+  weeklyHours?: string;
+  dailyMinutes?: string;
+  budget?: string;
+  goal?: string;
+}
+
+export interface AskCitedItem {
+  id: string;
+  title: string;
+  author: string;
+  url: string;
+  upvotes: number;
+  excerpt: string;
+}
+
+export interface GroundedAskResult {
+  answer: string;
+  citedIds: string[];
+  citedItems: AskCitedItem[];
+  mode: "zhida_live" | "local_grounded_fallback";
+  model: string;
+  latencyMs: number;
+  disclaimer: string;
+  suggestedFollowUps: string[];
+}
+
+function extractQuestionKeywords(text: string): string[] {
+  const cleaned = cleanZhihuContentText(text)
+    .toLowerCase()
+    .replace(/[？?！!。，,、；;：:（）()「」【】"']/g, " ");
+  const parts = cleaned
+    .split(/\s+/)
+    .flatMap((token) => {
+      if (token.length <= 4) return [token];
+      const grams: string[] = [token];
+      // 对中文长词切出 2–3 字高频检索片，提升本地原帖匹配召回率
+      const cjk = token.match(/[\u4e00-\u9fa5]{2,}/g) || [];
+      for (const seg of cjk) {
+        for (let i = 0; i <= seg.length - 2; i += 2) {
+          grams.push(seg.slice(i, i + 2));
+        }
+      }
+      return grams;
+    })
+    .filter((w) => w.length >= 2 && !/^(请问|一下|怎么|如何|可以|是不是|有没有|新手|零基础|这个|那个|什么|应该)$/.test(w));
+
+  return Array.from(new Set(parts)).slice(0, 12);
+}
+
+function formatFiveDimSummary(fiveDim?: FiveDimAskProfile): string {
+  if (!fiveDim) return "";
+  const segs: string[] = [];
+  if (fiveDim.level) segs.push(`当前基础：${cleanZhihuContentText(fiveDim.level).slice(0, 24)}`);
+  if (fiveDim.weeklyHours) {
+    segs.push(`每周可投入：${cleanZhihuContentText(fiveDim.weeklyHours).slice(0, 24)}`);
+  }
+  if (fiveDim.dailyMinutes) {
+    segs.push(`单次可用时间：${cleanZhihuContentText(fiveDim.dailyMinutes).slice(0, 24)}`);
+  }
+  if (fiveDim.budget) segs.push(`起步预算：${cleanZhihuContentText(fiveDim.budget).slice(0, 24)}`);
+  if (fiveDim.goal) segs.push(`主要目标：${cleanZhihuContentText(fiveDim.goal).slice(0, 24)}`);
+  return segs.join("；");
+}
+
+/**
+ * 确定性剥离回答中不存在于真实样本池的 [C?] 伪造编号，同时返回实际引用的合法 ID 列表
+ */
+export function stripUnverifiedBracketCitations(
+  rawAnswer: string,
+  validIds: Set<string>
+): { cleanedAnswer: string; citedIds: string[] } {
+  const cited: string[] = [];
+  const seen = new Set<string>();
+
+  const replaced = cleanZhihuContentText(rawAnswer)
+    .replace(/\[(?:C|c)(\d+)\]/g, (_full, num: string) => {
+      const normalized = `C${num}`;
+      if (validIds.has(normalized)) {
+        if (!seen.has(normalized)) {
+          seen.add(normalized);
+          cited.push(normalized);
+        }
+        return `[${normalized}]`;
+      }
+      return "";
+    })
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([，。！？；])/g, "$1")
+    .trim();
+
+  return { cleanedAnswer: replaced, citedIds: cited };
+}
+
+function buildSuggestedFollowUps(topicLabel: string, question: string): string[] {
+  const q = question.toLowerCase();
+  const pool: string[] = [];
+  if (!/预算|多少钱|花钱|装备|买/.test(q)) {
+    pool.push(`预算有限的话，学「${topicLabel}」最不该把钱花在哪个坑上？`);
+  }
+  if (!/多久|时间|每天|坚持/.test(q)) {
+    pool.push(`如果每天只能抽 20 分钟，「${topicLabel}」大概练多久能看到第一个正反馈？`);
+  }
+  if (!/劝退|坑|放弃|难/.test(q)) {
+    pool.push(`知乎过来人在「${topicLabel}」上最容易半途放弃的卡点是什么？`);
+  }
+  if (!/教程|工具|软件|步骤/.test(q)) {
+    pool.push(`零基础起步「${topicLabel}」，前两周照着哪几个实操动作练最省弯路？`);
+  }
+  return pool.slice(0, 3);
+}
+
+function buildLocalGroundedAskAnswer(params: {
+  topicLabel: string;
+  question: string;
+  fiveDim?: FiveDimAskProfile;
+  rankedCitations: CitationItem[];
+}): { answer: string; citedIds: string[] } {
+  const { topicLabel, question, fiveDim, rankedCitations } = params;
+  const profileLine = formatFiveDimSummary(fiveDim);
+
+  if (rankedCitations.length === 0) {
+    return {
+      answer:
+        `当前专刊暂未收录「${topicLabel}」的真实知乎样本，按防幻觉原则我们不凭空编造结论。` +
+        `${profileLine ? `结合你的条件（${profileLine}），` : ""}建议先在知乎站内搜索「${topicLabel} ${question.slice(0, 20)}」对照 3–5 篇实名答主经历再做决定。`,
+      citedIds: []
+    };
+  }
+
+  const picked = rankedCitations.slice(0, 4);
+  const citedIds = picked.map((c) => c.id);
+  const lines: string[] = [];
+
+  if (profileLine) {
+    lines.push(`结合你的五维条件（${profileLine}），针对“${question}”，我们直接对照本专刊里最相关的 ${picked.length} 篇知乎过来人真帖整理出以下大白话参考：`);
+  } else {
+    lines.push(`针对你问的“${question}”，直接对照本专刊里最相关的 ${picked.length} 篇知乎真帖，过来人的核心实话如下：`);
+  }
+
+  picked.forEach((cite, idx) => {
+    const cleanExcerpt = cleanZhihuContentText(cite.excerpt);
+    const shortSnippet =
+      cleanExcerpt.length > 96
+        ? `${cleanExcerpt.slice(0, 94).replace(/[，、；：:\s]+$/, "")}…`
+        : cleanExcerpt;
+    const authorLabel = cleanZhihuContentText(cite.authorName) || "知乎答主";
+    const voteHint = cite.upvotes > 0 ? `（${cite.upvotes} 赞）` : "";
+    lines.push(`${idx + 1}. @${authorLabel}${voteHint}提到：${shortSnippet} [${cite.id}]`);
+  });
+
+  const budgetHint =
+    fiveDim?.budget && /0|零|免费|zero/i.test(fiveDim.budget)
+      ? "你当前优先考虑零成本/低预算，建议先用免费工具与公开经验跑完前两周，千万别急着买高价课或顶配器材。"
+      : "实操建议：先从最小成本动作动手验证两周，确认自己真能坐得住，再对照原帖逐步升级装备或进阶路径。";
+  lines.push(budgetHint);
+
+  return {
+    answer: lines.join("\n"),
+    citedIds
+  };
+}
+
+/**
+ * 基于真实专刊 citations 池 + 用户五维条件的原帖追问：
+ * - 优先经统一节流与熔断保护的 zhida-fast-1p5（16s 超时）生成大白话建议并严格剥离伪造 [C?]；
+ * - 熔断 / 无密钥 / 限流 / 超时时无缝降级为本地多维原帖精准对照引擎。
+ */
+export async function askGroundedWorkspaceQuestion(params: {
+  topicLabel: string;
+  question: string;
+  fiveDim?: FiveDimAskProfile;
+  citations: Record<string, CitationItem>;
+  cfgOverride?: Partial<AppEnvConfig>;
+  clientIp?: string;
+  rateLimiter?: RateLimitTokenBucket;
+}): Promise<GroundedAskResult> {
+  const startedAt = Date.now();
+  const cfg: AppEnvConfig = {
+    ...loadEnvConfig(),
+    ...params.cfgOverride
+  };
+
+  const cleanTopic = cleanZhihuContentText(params.topicLabel) || "当前课题";
+  const cleanQuestion = cleanZhihuContentText(params.question);
+  const allCitations = Object.values(params.citations || {});
+  const validCitationIds = new Set(allCitations.map((c) => c.id));
+
+  const focusTerms = [
+    ...extractQuestionKeywords(cleanQuestion),
+    ...extractQuestionKeywords(formatFiveDimSummary(params.fiveDim))
+  ];
+  const topCitations = selectHighDensityCitationsForLlm(
+    allCitations,
+    TOP_CITATIONS_FOR_LLM,
+    focusTerms
+  );
+
+  const toAskCitedItem = (c: CitationItem): AskCitedItem => ({
+    id: c.id,
+    title: cleanZhihuContentText(c.title).replace(/\s*-\s*知乎\s*$/i, ""),
+    author: cleanZhihuContentText(c.authorName) || "知乎答主",
+    url: c.url,
+    upvotes: Number.isFinite(c.upvotes) ? c.upvotes : 0,
+    excerpt: cleanZhihuContentText(c.excerpt).slice(0, 180)
+  });
+
+  const suggestedFollowUps = buildSuggestedFollowUps(cleanTopic, cleanQuestion);
+
+  if (topCitations.length > 0 && isKanshanConfigured(cfg)) {
+    const endpoint = buildChatCompletionsEndpoint(cfg.kanshanLlmBaseUrl);
+    const effectiveApiKey = resolveEffectiveKanshanApiKey(cfg);
+    if (endpoint && effectiveApiKey) {
+      const isZhihuZhidaEndpoint = /developer\.zhihu\.com/i.test(endpoint);
+      const model =
+        (cfg.kanshanLlmModel || "").trim() ||
+        (isZhihuZhidaEndpoint ? DEFAULT_ZHIDA_MODEL : DEFAULT_KANSHAN_MODEL);
+
+      const digests: GroundedCitationDigest[] = topCitations.map((item) => ({
+        id: item.id,
+        title: cleanZhihuContentText(item.title)
+          .replace(/\s*-\s*知乎\s*$/i, "")
+          .slice(0, 96),
+        authorName: cleanZhihuContentText(item.authorName).slice(0, 32),
+        upvotes: Number.isFinite(item.upvotes) ? item.upvotes : 0,
+        excerpt: cleanZhihuContentText(item.excerpt).slice(0, LLM_EXCERPT_MAX_CHARS)
+      }));
+      const validIdList = digests.map((d) => d.id).join(", ");
+      const fiveDimText = formatFiveDimSummary(params.fiveDim);
+
+      const systemPrompt = [
+        "你是《今天学点啥》知乎原帖实证顾问。请用接地气的中文大白话直接回答用户追问。",
+        "严格铁律：",
+        `1. 只能依据给定的真实知乎原帖摘要池（编号范围：[${validIdList}]）作答，并在对应论据末尾用方括号标注真实来源编号，如 [C1]、[C3]。`,
+        "2. 严禁编造不在摘要池中的 [C?] 编号、虚假价钱、虚假网址或脱离样本的结论；样本没提到的就直说“现有样本未提及”。",
+        "3. 结合用户给出的五维条件（基础/时长/预算/目标）给出具体可执行的判断，控制在 180–360 字，严禁公文黑话与 Emoji。"
+      ].join("\n");
+
+      const userPrompt = [
+        `课题：${cleanTopic}`,
+        fiveDimText ? `用户五维条件：${fiveDimText}` : "用户五维条件：零基础普通人常规了解",
+        `用户追问：${cleanQuestion}`,
+        `知乎真实样本池：\n${JSON.stringify(digests, null, 2)}`
+      ].join("\n\n");
+
+      const llmResp = await invokeChatCompletionText({
+        endpoint,
+        apiKey: effectiveApiKey,
+        model,
+        isZhihuZhidaEndpoint,
+        systemPrompt,
+        userPrompt,
+        timeoutMs: WORKSPACE_ASK_TIMEOUT_MS,
+        clientIp: params.clientIp || "ask_guest",
+        rateLimiter: params.rateLimiter
+      });
+
+      if (llmResp.ok) {
+        const { cleanedAnswer, citedIds } = stripUnverifiedBracketCitations(
+          llmResp.text.replace(/<think>[\s\S]*?<\/think>/gi, ""),
+          validCitationIds
+        );
+
+        if (cleanedAnswer.length >= 16) {
+          const finalCitedIds =
+            citedIds.length > 0 ? citedIds : topCitations.slice(0, 3).map((c) => c.id);
+          const citedItems = finalCitedIds
+            .map((id) => params.citations[id])
+            .filter((item): item is CitationItem => Boolean(item))
+            .map(toAskCitedItem);
+
+          return {
+            answer: cleanedAnswer,
+            citedIds: finalCitedIds,
+            citedItems,
+            mode: "zhida_live",
+            model,
+            latencyMs: Math.max(0, Date.now() - startedAt),
+            disclaimer: `以上建议基于本专刊 Top ${topCitations.length} 篇真实知乎原帖经 ${model} 提炼，并已通过确定性编号白名单核验`,
+            suggestedFollowUps
+          };
+        }
+      }
+    }
+  }
+
+  // 无缝回退：本地多维原帖精准对照引擎
+  const local = buildLocalGroundedAskAnswer({
+    topicLabel: cleanTopic,
+    question: cleanQuestion,
+    fiveDim: params.fiveDim,
+    rankedCitations: topCitations
+  });
+
+  const citedItems = local.citedIds
+    .map((id) => params.citations[id])
+    .filter((item): item is CitationItem => Boolean(item))
+    .map(toAskCitedItem);
+
+  return {
+    answer: local.answer,
+    citedIds: local.citedIds,
+    citedItems,
+    mode: "local_grounded_fallback",
+    model: "local-grounded-matcher",
+    latencyMs: Math.max(0, Date.now() - startedAt),
+    disclaimer:
+      "当前由本地多维原帖精准对照引擎直接从本专刊真实知乎样本提炼生成（0 幻觉、0 外部配额消耗），点击编号可核验原文",
+    suggestedFollowUps
+  };
 }

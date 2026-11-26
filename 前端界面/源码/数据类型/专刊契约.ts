@@ -120,6 +120,20 @@ export interface DomesticToolItem {
   citationIds: string[];
 }
 
+export type AiRefinementMode =
+  | "zhida_refined"
+  | "deterministic_fallback"
+  | "curated_seed"
+  | "preheated_live";
+
+export interface AiRefinementMeta {
+  usedLlm: boolean;
+  model: string;
+  mode: AiRefinementMode;
+  latencyMs?: number;
+  fallbackReason?: string;
+}
+
 export interface TopicWorkspace {
   meta: {
     topicId: string;
@@ -128,6 +142,7 @@ export interface TopicWorkspace {
     generatedAt: string;
     sampleSize: number;
     disclaimer: string;
+    aiRefinement?: AiRefinementMeta;
   };
   routing: {
     topicCategory?: TopicCategory;
@@ -311,4 +326,71 @@ export interface ProgressCheckinGetResponse {
   checkedNodeIdsByTopic: Record<string, string[]>;
   preferences: Record<string, unknown> | null;
   updatedAt: string | null;
+}
+
+export interface WorkspaceAskRequest {
+  topicId?: string;
+  topicTitle?: string;
+  query?: string;
+  question: string;
+  fiveDim?: {
+    level?: string;
+    weeklyHours?: string;
+    dailyMinutes?: string;
+    budget?: string;
+    goal?: string;
+  };
+}
+
+export interface WorkspaceAskCitedItem {
+  id: string;
+  title: string;
+  author: string;
+  url: string;
+  upvotes: number;
+  excerpt: string;
+}
+
+export interface WorkspaceAskResponse {
+  ok: true;
+  answer: string;
+  citedIds: string[];
+  citedItems: WorkspaceAskCitedItem[];
+  mode: "zhida_live" | "local_grounded_fallback";
+  model: string;
+  latencyMs: number;
+  disclaimer: string;
+  suggestedFollowUps: string[];
+}
+
+export interface HotTopicItem {
+  title: string;
+  summary: string;
+  url: string;
+  searchQuery: string;
+  tag: string;
+}
+
+export interface HotTopicsResponse {
+  ok: true;
+  source: "zhihu_hot_list" | "curated_fallback";
+  updatedAt: string;
+  items: HotTopicItem[];
+}
+
+export type MetricEventName =
+  | "chart_drill"
+  | "source_click"
+  | "batch_rotate"
+  | "icebreaker_copy"
+  | "checkin_stamp"
+  | "ai_ask"
+  | "clipping_export";
+
+export interface RecentTopicRecord {
+  topicId: string;
+  topicKey: PresetTopicKey;
+  query: string;
+  sampleSize: number;
+  visitedAt: number;
 }

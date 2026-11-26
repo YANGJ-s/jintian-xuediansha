@@ -21,6 +21,131 @@ import type {
 
 const execFileAsync = promisify(execFile);
 
+export const DEFAULT_ZHIHU_MIN_INTERVAL_MS = 1600;
+export const ZHIDA_CIRCUIT_COOLDOWN_MS = 10 * 60 * 1000;
+
+/**
+ * 进程内串行请求节流队列：
+ * 保证任意两次对 developer.zhihu.com 的开放平台请求严格串行排队且间隔 >= minIntervalMs，
+ * 避免知乎搜索与知乎直答并发抢跑触发 Code: 30001 秒级频控。
+ */
+export class ProcessThrottleQueue {
+  private readonly minIntervalMs: number;
+  private throttleTail: Promise<void> = Promise.resolve();
+  private lastDispatchAt = 0;
+  private lastFinishAt = 0;
+
+  constructor(minIntervalMs = DEFAULT_ZHIHU_MIN_INTERVAL_MS) {
+    this.minIntervalMs = Math.max(0, Math.floor(minIntervalMs));
+  }
+
+  public getMinIntervalMs(): number {
+    return this.minIntervalMs;
+  }
+
+  public enqueue<T>(task: () => Promise<T>): Promise<T> {
+    if (this.minIntervalMs <= 0) {
+      return task();
+    }
+
+    const run = this.throttleTail.then(async () => {
+      const now = Date.now();
+      const nextAllowedByStart =
+        this.lastDispatchAt > 0 ? this.lastDispatchAt + this.minIntervalMs : now;
+      const minGapAfterFinish = Math.min(600, this.minIntervalMs);
+      const nextAllowedByFinish =
+        this.lastFinishAt > 0 ? this.lastFinishAt + minGapAfterFinish : now;
+      const targetTime = Math.max(now, nextAllowedByStart, nextAllowedByFinish);
+
+      if (targetTime > now) {
+        await new Promise<void>((resolve) => setTimeout(resolve, targetTime - now));
+      }
+
+      this.lastDispatchAt = Date.now();
+      try {
+        return await task();
+      } finally {
+        this.lastFinishAt = Date.now();
+      }
+    });
+
+    this.throttleTail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+}
+
+/** 进程级共享 1600ms 串行节流器：由 ZhihuOpenPlatformClient 与 看山大模型客户端 共同使用 */
+export const sharedZhihuThrottleQueue = new ProcessThrottleQueue(DEFAULT_ZHIHU_MIN_INTERVAL_MS);
+
+export function enqueueZhihuPlatformTask<T>(task: () => Promise<T>): Promise<T> {
+  return sharedZhihuThrottleQueue.enqueue(task);
+}
+
+/* ============================================================================
+ * 知乎直答 10 分钟熔断冷却器（针对 HTTP 429 / Code: 30002 当日配额耗尽或强限流）
+ * ============================================================================ */
+
+interface ZhidaCircuitState {
+  openUntilMs: number;
+  reason: string | null;
+}
+
+const zhidaCircuitState: ZhidaCircuitState = {
+  openUntilMs: 0,
+  reason: null
+};
+
+export function isZhidaCircuitOpen(nowMs = Date.now()): boolean {
+  if (zhidaCircuitState.openUntilMs <= nowMs) {
+    if (zhidaCircuitState.openUntilMs !== 0) {
+      zhidaCircuitState.openUntilMs = 0;
+      zhidaCircuitState.reason = null;
+    }
+    return false;
+  }
+  return true;
+}
+
+export function getZhidaCircuitStatus(nowMs = Date.now()): {
+  open: boolean;
+  openUntil: string | null;
+  reason: string | null;
+} {
+  const open = isZhidaCircuitOpen(nowMs);
+  return {
+    open,
+    openUntil: open ? new Date(zhidaCircuitState.openUntilMs).toISOString() : null,
+    reason: open ? zhidaCircuitState.reason : null
+  };
+}
+
+export function tripZhidaCircuit(
+  reason: string,
+  cooldownMs = ZHIDA_CIRCUIT_COOLDOWN_MS,
+  nowMs = Date.now()
+): void {
+  const safeCooldown = Math.max(1000, Math.floor(cooldownMs));
+  zhidaCircuitState.openUntilMs = nowMs + safeCooldown;
+  zhidaCircuitState.reason = reason.slice(0, 120);
+  console.warn(
+    `[今天学点啥·直答熔断] 已触发 ${Math.round(safeCooldown / 60000)} 分钟冷却保护（原因: ${zhidaCircuitState.reason}），期间秒级回退本地确定性引擎`
+  );
+}
+
+export function resetZhidaCircuit(): void {
+  zhidaCircuitState.openUntilMs = 0;
+  zhidaCircuitState.reason = null;
+}
+
+export function shouldTripZhidaCircuit(httpStatus?: number, errorCode?: unknown): boolean {
+  if (httpStatus === 429) return true;
+  const codeStr = String(errorCode ?? "").trim();
+  return codeStr === "30002" || codeStr === "429" || /30002|quota|rate_limit/i.test(codeStr);
+}
+
 export class ZhihuPlatformError extends Error {
   public readonly code: number | string;
   public readonly httpStatus: number;
@@ -56,63 +181,33 @@ export interface ZhihuClientOptions {
  * 知乎数据开放平台真实 HTTP 客户端 + 官方 zhihu-cli 子进程兜底桥接器
  * 严格遵循 references/http-api.md 与 references/cli.md 协议规范：
  * 1. 自动注入 Authorization: Bearer <ZHIHU_ACCESS_SECRET> 与秒级 X-Request-Timestamp
- * 2. 内置进程级轻量串行请求节流队列（默认 minIntervalMs = 1600ms），并发请求自动排队间隔发送，根治 Code: 30001
+ * 2. 默认共享进程级 1600ms 串行请求节流队列，与直答精炼管线共用防并发触发 Code: 30001
  * 3. zhihu_search 自动截断 Count <= 10；global_search 自动截断 Count <= 20 且拦截 zhihu.com host filter
- * 4. 直答支持 zhida-fast-1p5 / zhida-thinking-1p5 / zhida-agent 非流式 JSON 与流式 SSE（过滤 : keep-alive 并捕获中途 error）
+ * 4. 直答支持非流式 JSON 与流式 SSE（带 JSON.parse 容错、读空闲超时、finally reader.cancel() 与 10 分钟熔断冷却）
  * 5. 业务层非零 Code（如 10001/20001/30001/30002/90001）即使 HTTP 200 也显式抛错，绝不误判为空结果
  */
 export class ZhihuOpenPlatformClient {
   private readonly cfg: AppEnvConfig;
-  private readonly minIntervalMs: number;
-  private throttleTail: Promise<void> = Promise.resolve();
-  private lastDispatchAt = 0;
-  private lastFinishAt = 0;
+  private readonly throttleQueue: ProcessThrottleQueue;
 
   constructor(cfg: AppEnvConfig, options: ZhihuClientOptions = {}) {
     this.cfg = cfg;
-    this.minIntervalMs = Math.max(0, options.minIntervalMs ?? 1600);
+    if (
+      options.minIntervalMs === undefined ||
+      options.minIntervalMs === DEFAULT_ZHIHU_MIN_INTERVAL_MS
+    ) {
+      this.throttleQueue = sharedZhihuThrottleQueue;
+    } else {
+      this.throttleQueue = new ProcessThrottleQueue(options.minIntervalMs);
+    }
   }
 
   public getMinIntervalMs(): number {
-    return this.minIntervalMs;
+    return this.throttleQueue.getMinIntervalMs();
   }
 
-  /**
-   * 进程内串行节流调度器：
-   * 保证任意两次开放平台请求严格串行排队，且发包间隔 >= minIntervalMs，
-   * 轮到当前请求发包时才刷新秒级时间戳与超时计时器。
-   */
   private enqueueThrottled<T>(task: () => Promise<T>): Promise<T> {
-    if (this.minIntervalMs <= 0) {
-      return task();
-    }
-
-    const run = this.throttleTail.then(async () => {
-      const now = Date.now();
-      const nextAllowedByStart =
-        this.lastDispatchAt > 0 ? this.lastDispatchAt + this.minIntervalMs : now;
-      const minGapAfterFinish = Math.min(600, this.minIntervalMs);
-      const nextAllowedByFinish =
-        this.lastFinishAt > 0 ? this.lastFinishAt + minGapAfterFinish : now;
-      const targetTime = Math.max(now, nextAllowedByStart, nextAllowedByFinish);
-
-      if (targetTime > now) {
-        await new Promise<void>((resolve) => setTimeout(resolve, targetTime - now));
-      }
-
-      this.lastDispatchAt = Date.now();
-      try {
-        return await task();
-      } finally {
-        this.lastFinishAt = Date.now();
-      }
-    });
-
-    this.throttleTail = run.then(
-      () => undefined,
-      () => undefined
-    );
-    return run;
+    return this.throttleQueue.enqueue(task);
   }
 
   public isConfigured(): boolean {
@@ -163,6 +258,7 @@ export class ZhihuOpenPlatformClient {
     return this.enqueueThrottled(async () => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
+      timer.unref?.();
 
       try {
         const resp = await fetch(url.toString(), {
@@ -238,7 +334,7 @@ export class ZhihuOpenPlatformClient {
     }
     if (options.filter && /host\s*==\s*"([^"]*\.)?zhihu\.com"/i.test(options.filter)) {
       throw new ZhihuPlatformError(
-        "global_search 的 Filter 不支持 host==\"zhihu.com\"，站内检索请调用 searchZhihu",
+        'global_search 的 Filter 不支持 host=="zhihu.com"，站内检索请调用 searchZhihu',
         10001,
         400
       );
@@ -278,6 +374,13 @@ export class ZhihuOpenPlatformClient {
     if (!messages.length) {
       throw new ZhihuPlatformError("直答 messages 不能为空", 10001, 400);
     }
+    if (isZhidaCircuitOpen()) {
+      throw new ZhihuPlatformError(
+        "知乎直答处于 10 分钟熔断冷却期，请稍后再试或使用本地回退结果",
+        "CIRCUIT_OPEN",
+        429
+      );
+    }
     this.assertConfigured();
     const payload: ZhidaChatRequest = {
       model,
@@ -288,6 +391,7 @@ export class ZhihuOpenPlatformClient {
     return this.enqueueThrottled(async () => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
+      timer.unref?.();
       try {
         const resp = await fetch(`${this.cfg.zhihuApiBaseUrl}/v1/chat/completions`, {
           method: "POST",
@@ -296,13 +400,32 @@ export class ZhihuOpenPlatformClient {
           signal: controller.signal
         });
         const rawText = await resp.text();
-        const parsed = JSON.parse(rawText) as ZhidaChatResponse & {
-          error?: { message?: string; code?: string };
+        let parsed: ZhidaChatResponse & {
+          Code?: number;
+          Message?: string;
+          error?: { message?: string; code?: string | number };
         };
-        if (!resp.ok || parsed.error) {
+        try {
+          parsed = JSON.parse(rawText) as typeof parsed;
+        } catch {
+          if (shouldTripZhidaCircuit(resp.status)) {
+            tripZhidaCircuit(`HTTP_${resp.status}`);
+          }
           throw new ZhihuPlatformError(
-            parsed.error?.message || `知乎直答请求失败（HTTP ${resp.status}）`,
-            parsed.error?.code || resp.status,
+            `知乎直答返回非 JSON 响应（HTTP ${resp.status}）`,
+            "INVALID_JSON",
+            resp.status
+          );
+        }
+
+        const errCode = parsed.error?.code ?? parsed.Code;
+        if (!resp.ok || parsed.error || (typeof parsed.Code === "number" && parsed.Code !== 0)) {
+          if (shouldTripZhidaCircuit(resp.status, errCode)) {
+            tripZhidaCircuit(`HTTP_${resp.status}_CODE_${String(errCode ?? "unknown")}`);
+          }
+          throw new ZhihuPlatformError(
+            parsed.error?.message || parsed.Message || `知乎直答请求失败（HTTP ${resp.status}）`,
+            errCode ?? resp.status,
             resp.status
           );
         }
@@ -327,15 +450,25 @@ export class ZhihuOpenPlatformClient {
 
   /**
    * 知乎直答（流式 SSE 生成器）：POST /v1/chat/completions (stream=true)
-   * 自动忽略 `: keep-alive` 心跳注释，解析 `data: {...}` 并在出现流内 error 时抛出异常
+   * 加固策略：
+   * - JSON.parse(dataPayload) 独立 try/catch 防止脏帧崩溃流；
+   * - 读空闲超时（idleTimeoutMs）在每次收到分片时刷新，避免假死挂起；
+   * - finally 中必定执行 reader.cancel() 并清理计时器，防止连接句柄泄漏。
    */
   public async *streamChatZhida(
     messages: ZhidaChatMessage[],
     model: ZhidaModel = "zhida-fast-1p5",
-    timeoutMs = 45000
+    idleTimeoutMs = 20000
   ): AsyncGenerator<ZhidaStreamChunk, void, unknown> {
     if (!messages.length) {
       throw new ZhihuPlatformError("直答 messages 不能为空", 10001, 400);
+    }
+    if (isZhidaCircuitOpen()) {
+      throw new ZhihuPlatformError(
+        "知乎直答处于 10 分钟熔断冷却期，请稍后再试",
+        "CIRCUIT_OPEN",
+        429
+      );
     }
     this.assertConfigured();
     const payload: ZhidaChatRequest = {
@@ -345,10 +478,20 @@ export class ZhihuOpenPlatformClient {
     };
 
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+
+    const resetIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        controller.abort();
+      }, idleTimeoutMs);
+      idleTimer.unref?.();
+    };
+
     try {
       const resp = await this.enqueueThrottled(async () => {
-        timer = setTimeout(() => controller.abort(), timeoutMs);
+        resetIdleTimer();
         const handshakeResp = await fetch(`${this.cfg.zhihuApiBaseUrl}/v1/chat/completions`, {
           method: "POST",
           headers: this.buildAuthHeaders({ Accept: "text/event-stream" }),
@@ -357,6 +500,9 @@ export class ZhihuOpenPlatformClient {
         });
         if (!handshakeResp.ok || !handshakeResp.body) {
           const errText = await handshakeResp.text().catch(() => "");
+          if (shouldTripZhidaCircuit(handshakeResp.status, errText)) {
+            tripZhidaCircuit(`STREAM_HTTP_${handshakeResp.status}`);
+          }
           throw new ZhihuPlatformError(
             `知乎直答流式握手失败（HTTP ${handshakeResp.status}）：${errText.slice(0, 200)}`,
             handshakeResp.status,
@@ -366,13 +512,15 @@ export class ZhihuOpenPlatformClient {
         return handshakeResp;
       });
 
-      const reader = resp.body!.getReader();
+      reader = resp.body!.getReader();
       const decoder = new TextDecoder("utf-8");
       let buffer = "";
 
       while (true) {
+        resetIdleTimer();
         const { done, value } = await reader.read();
         if (done) break;
+        resetIdleTimer();
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() ?? "";
@@ -386,22 +534,52 @@ export class ZhihuOpenPlatformClient {
             continue;
           }
           const dataPayload = line.slice(5).trim();
-          if (dataPayload === "[DONE]") {
-            return;
+          if (!dataPayload || dataPayload === "[DONE]") {
+            if (dataPayload === "[DONE]") {
+              return;
+            }
+            continue;
           }
-          const chunk = JSON.parse(dataPayload) as ZhidaStreamChunk;
+
+          let chunk: ZhidaStreamChunk;
+          try {
+            chunk = JSON.parse(dataPayload) as ZhidaStreamChunk;
+          } catch {
+            // 忽略损坏或非 JSON 心跳数据帧，避免中断整体流式消费
+            continue;
+          }
+
           if (chunk.error || chunk.choices?.[0]?.finish_reason === "error") {
+            const errCode = chunk.error?.code || "STREAM_ERROR";
+            if (shouldTripZhidaCircuit(undefined, errCode)) {
+              tripZhidaCircuit(`STREAM_CODE_${String(errCode)}`);
+            }
             throw new ZhihuPlatformError(
               chunk.error?.message || "知乎直答流式输出中途返回错误",
-              chunk.error?.code || "STREAM_ERROR",
+              errCode,
               502
             );
           }
           yield chunk;
         }
       }
+    } catch (err) {
+      if (err instanceof ZhihuPlatformError) {
+        throw err;
+      }
+      if (err instanceof Error && err.name === "AbortError") {
+        throw new ZhihuPlatformError("知乎直答流式读取空闲超时", "STREAM_IDLE_TIMEOUT", 504);
+      }
+      throw new ZhihuPlatformError(
+        err instanceof Error ? err.message : "知乎直答流式请求异常",
+        "STREAM_NETWORK_ERROR",
+        502
+      );
     } finally {
-      if (timer) clearTimeout(timer);
+      if (idleTimer) clearTimeout(idleTimer);
+      if (reader) {
+        await reader.cancel().catch(() => undefined);
+      }
     }
   }
 

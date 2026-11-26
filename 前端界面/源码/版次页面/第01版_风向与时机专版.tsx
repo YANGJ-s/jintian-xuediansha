@@ -4,8 +4,10 @@ import type {
   BroadsheetRouteState,
   CitationItem,
   EditionCode,
+  HotTopicItem,
   OrientMode,
   PresetTopicKey,
+  RecentTopicRecord,
   TopicWorkspace
 } from "../数据类型/专刊契约";
 import {
@@ -36,6 +38,10 @@ export interface Edition01TrendPageProps {
   topicKey: PresetTopicKey;
   coldQuery: string;
   isSearching?: boolean;
+  workspaceReady?: boolean;
+  recentTopics?: RecentTopicRecord[];
+  hotTopics?: HotTopicItem[];
+  onCancelSearch?: () => void;
   hasHistory: boolean;
   brandLogo?: BrandLogoKey;
   onOpenLogoPicker?: () => void;
@@ -59,6 +65,10 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
   topicKey,
   coldQuery,
   isSearching = false,
+  workspaceReady = true,
+  recentTopics = [],
+  hotTopics = [],
+  onCancelSearch,
   hasHistory,
   brandLogo,
   onOpenLogoPicker,
@@ -865,6 +875,10 @@ export const Edition01TrendPage: React.FC<Edition01TrendPageProps> = ({
       topicKey={topicKey}
       coldQuery={coldQuery}
       isSearching={isSearching}
+      workspaceReady={workspaceReady}
+      recentTopics={recentTopics}
+      hotTopics={hotTopics}
+      onCancelSearch={onCancelSearch}
       hasHistory={hasHistory}
       brandLogo={brandLogo}
       onOpenLogoPicker={onOpenLogoPicker}

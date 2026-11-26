@@ -41,6 +41,8 @@ export interface Intro3DUnrollStageProps {
   onRollPickerStateChange: (active: boolean) => void;
   onIntroPlayingChange?: (playing: boolean) => void;
   onHoverInteractive3DChange: (hovering: boolean) => void;
+  onWebglStatusChange?: (ready: boolean) => void;
+  onFallbackToNewsstand?: () => void;
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -432,6 +434,7 @@ export const Intro3DUnrollStage = forwardRef<Intro3DUnrollHandle, Intro3DUnrollS
       introPlaying: boolean;
       introRafId: number;
       settleTimer: number;
+      exitTimer: number;
       loopActive: boolean;
       loopRafId: number;
     }>({
@@ -458,6 +461,7 @@ export const Intro3DUnrollStage = forwardRef<Intro3DUnrollHandle, Intro3DUnrollS
       introPlaying: false,
       introRafId: 0,
       settleTimer: 0,
+      exitTimer: 0,
       loopActive: false,
       loopRafId: 0
     });
@@ -1366,7 +1370,10 @@ export const Intro3DUnrollStage = forwardRef<Intro3DUnrollHandle, Intro3DUnrollS
 
     const enterRollPickerMode = useCallback(() => {
       const eng = engineRef.current;
-      if (!eng.ready || !eng.camera || !eng.scene) return;
+      if (!eng.ready || !eng.camera || !eng.scene) {
+        latestPropsRef.current.onFallbackToNewsstand?.();
+        return;
+      }
       if (eng.introPlaying) {
         finishIntroSeamless(false);
       }
@@ -1504,7 +1511,8 @@ export const Intro3DUnrollStage = forwardRef<Intro3DUnrollHandle, Intro3DUnrollS
             eng.renderer?.render(eng.scene!, eng.camera!);
           }
         };
-        window.setTimeout(() => {
+        if (eng.exitTimer) window.clearTimeout(eng.exitTimer);
+        eng.exitTimer = window.setTimeout(() => {
           if (!eng.pickerActive && !eng.introPlaying && desk) {
             desk.classList.remove("is-booting", "is-roll-picker", "is-intro-handoff");
             desk.classList.add("is-sheet-visible");
@@ -1575,13 +1583,91 @@ export const Intro3DUnrollStage = forwardRef<Intro3DUnrollHandle, Intro3DUnrollS
       ]
     );
 
-    // 初始化 Three.js r160 暗房胡桃木书桌场景与 4 卷立体亚麻刊筒（用于 3.85s 展卷开场与选卷台）
+    // 初始化 Three.js r160 暗房胡桃木书桌场景与 4 卷立体亚麻刊筒（全链路 try/catch + 完整 GPU 释放 + webglcontextlost 保护）
     useEffect(() => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const eng = engineRef.current;
+      let disposed = false;
 
-      let renderer: THREE.WebGLRenderer;
+      let renderer: THREE.WebGLRenderer | null = null;
+      let scene: THREE.Scene | null = null;
+      let pbrStudio: ReturnType<typeof buildPbrDeskStudioAssets> | null = null;
+      let paperTex: THREE.CanvasTexture | null = null;
+      let spiralCapTex: THREE.CanvasTexture | null = null;
+      let fpTex: THREE.CanvasTexture | null = null;
+      const ownedGeometries: THREE.BufferGeometry[] = [];
+      const ownedMaterials: THREE.Material[] = [];
+
+      const disposeAllGpuResources = () => {
+        if (eng.introRafId) {
+          cancelAnimationFrame(eng.introRafId);
+          eng.introRafId = 0;
+        }
+        if (eng.loopRafId) {
+          cancelAnimationFrame(eng.loopRafId);
+          eng.loopRafId = 0;
+        }
+        if (eng.settleTimer) {
+          window.clearTimeout(eng.settleTimer);
+          eng.settleTimer = 0;
+        }
+        if (eng.exitTimer) {
+          window.clearTimeout(eng.exitTimer);
+          eng.exitTimer = 0;
+        }
+        eng.ready = false;
+        eng.loopActive = false;
+        eng.introPlaying = false;
+        eng.pickerActive = false;
+        eng.camTransition = null;
+
+        for (const rec of eng.rollList) {
+          rec.obiTex.dispose();
+          rec.obiMat.dispose();
+        }
+        eng.rollList = [];
+        eng.rolls = {};
+
+        if (scene) {
+          scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              obj.geometry?.dispose();
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              for (const mat of mats) {
+                if (!mat) continue;
+                const std = mat as THREE.MeshStandardMaterial;
+                std.map?.dispose();
+                std.bumpMap?.dispose();
+                std.roughnessMap?.dispose();
+                std.emissiveMap?.dispose();
+                mat.dispose();
+              }
+            }
+          });
+          scene.environment = null;
+          scene.clear();
+        }
+
+        for (const g of ownedGeometries) g.dispose();
+        for (const m of ownedMaterials) m.dispose();
+        paperTex?.dispose();
+        spiralCapTex?.dispose();
+        fpTex?.dispose();
+        eng.frontpageTex = null;
+        pbrStudio?.dispose();
+        renderer?.dispose();
+
+        eng.renderer = null;
+        eng.scene = null;
+        eng.camera = null;
+        eng.rollWarmLight = null;
+        eng.ribbonGroup = null;
+        eng.ribbonLitMesh = null;
+        eng.ribbonGeom = null;
+        eng.raycaster = null;
+      };
+
       try {
         renderer = new THREE.WebGLRenderer({
           canvas,
@@ -1589,274 +1675,299 @@ export const Intro3DUnrollStage = forwardRef<Intro3DUnrollHandle, Intro3DUnrollS
           alpha: false,
           powerPreference: "high-performance"
         });
+
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight, false);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.12;
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0e0604);
+        scene.fog = new THREE.FogExp2(0x100705, 0.006);
+
+        const camera = new THREE.PerspectiveCamera(
+          38,
+          window.innerWidth / Math.max(1, window.innerHeight),
+          0.2,
+          80
+        );
+        camera.rotation.order = "YXZ";
+
+        const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+
+        // 1. 影棚级 HDR 环境反射贴图 + 高精清漆北美黑胡桃木台面（零假 3D 器物网格）
+        pbrStudio = buildPbrDeskStudioAssets(renderer, scene, maxAniso);
+        const deskGeom = new THREE.PlaneGeometry(54, 40);
+        ownedGeometries.push(deskGeom);
+        const deskMesh = new THREE.Mesh(deskGeom, pbrStudio.deskMat);
+        deskMesh.rotation.x = -Math.PI * 0.5;
+        deskMesh.receiveShadow = true;
+        scene.add(deskMesh);
+
+        // 2. 暗房三点立体布光 + 2048x2048 高分辨率软阴影
+        const hemiLight = new THREE.HemisphereLight(0xffe0c2, 0x1b202c, 0.52);
+        scene.add(hemiLight);
+
+        const spotLight = new THREE.SpotLight(0xffe4c4, 2.72);
+        spotLight.position.set(-5.2, 16.8, -6.2);
+        spotLight.target.position.set(0.3, 0, 0.2);
+        spotLight.angle = Math.PI * 0.38;
+        spotLight.penumbra = 0.78;
+        spotLight.decay = 0;
+        spotLight.castShadow = true;
+        spotLight.shadow.mapSize.set(2048, 2048);
+        spotLight.shadow.camera.near = 6;
+        spotLight.shadow.camera.far = 36;
+        spotLight.shadow.bias = -0.00035;
+        spotLight.shadow.normalBias = 0.018;
+        spotLight.shadow.radius = 2.6;
+        scene.add(spotLight);
+        scene.add(spotLight.target);
+
+        const rimLight = new THREE.DirectionalLight(0xffd7b0, 0.68);
+        rimLight.position.set(7.5, 6.4, -8.8);
+        scene.add(rimLight);
+
+        const rollWarmLight = new THREE.PointLight(0xffbe7e, 0, 8.5, 1.2);
+        rollWarmLight.position.set(0, 2.2, 0);
+        scene.add(rollWarmLight);
+
+        // 3. 4 卷立体亚麻刊筒（供开场展卷与「换个话题」全景选卷台使用）
+        const R = eng.rollRadius;
+        const L = eng.rollLength;
+        paperTex = createRolledPaperTexture(maxAniso);
+        spiralCapTex = createSpiralCapTexture(maxAniso);
+
+        const bodyGeom = new THREE.CylinderGeometry(R, R, L * 0.94, 56, 1, false);
+        const obiGeom = new THREE.CylinderGeometry(R + 0.008, R + 0.008, L * 0.86, 64, 1, true);
+        const exitSlotGeom = new THREE.BoxGeometry(0.036, L * 0.84, 0.044);
+        const velvetLipMat = new THREE.MeshStandardMaterial({
+          color: 0x110b09,
+          roughness: 0.94,
+          metalness: 0.04
+        });
+        const capFlangeGeom = new THREE.CylinderGeometry(R + 0.022, R + 0.022, L * 0.068, 56);
+        const darkCapMat = new THREE.MeshStandardMaterial({
+          color: 0x2b211b,
+          roughness: 0.46,
+          metalness: 0.24
+        });
+        const capRingGeom = new THREE.RingGeometry(R * 0.24, R * 0.98, 48, 2);
+        const capMat = new THREE.MeshStandardMaterial({
+          color: 0x9e8e78,
+          map: spiralCapTex,
+          roughness: 0.84,
+          metalness: 0.02
+        });
+        const coreTubeGeom = new THREE.CylinderGeometry(R * 0.24, R * 0.24, L * 0.99, 28, 1, true);
+        const coreMat = new THREE.MeshStandardMaterial({
+          color: 0x160f0b,
+          roughness: 0.94,
+          side: THREE.BackSide
+        });
+        const cuffGeom = new THREE.CylinderGeometry(R + 0.013, R + 0.013, 0.034, 56, 1, true);
+        const brassMat = new THREE.MeshStandardMaterial({
+          color: 0xd8be86,
+          roughness: 0.24,
+          metalness: 0.9,
+          envMapIntensity: 1.45,
+          side: THREE.DoubleSide
+        });
+        const spindleCollarGeom = new THREE.CylinderGeometry(R * 0.34, R * 0.38, 0.078, 32);
+        const spindlePostGeom = new THREE.CylinderGeometry(R * 0.21, R * 0.23, 0.14, 28);
+        const spindleKeyGeom = new THREE.BoxGeometry(R * 0.36, 0.032, 0.056);
+        const hitGeom = new THREE.CylinderGeometry(R * 1.34, R * 1.34, L * 1.12, 20);
+        const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+        ownedGeometries.push(
+          bodyGeom,
+          obiGeom,
+          exitSlotGeom,
+          capFlangeGeom,
+          capRingGeom,
+          coreTubeGeom,
+          cuffGeom,
+          spindleCollarGeom,
+          spindlePostGeom,
+          spindleKeyGeom,
+          hitGeom
+        );
+        ownedMaterials.push(velvetLipMat, darkCapMat, capMat, coreMat, brassMat, hitMat);
+
+        const rollsMap: Record<string, RollMeshRecord> = {};
+        const rollsArr: RollMeshRecord[] = [];
+
+        for (const cfg of latestPropsRef.current.rollConfigs) {
+          const rollGroup = new THREE.Group();
+          rollGroup.rotation.order = "YXZ";
+          rollGroup.userData.topicKey = cfg.key;
+
+          const innerSpin = new THREE.Group();
+          rollGroup.add(innerSpin);
+
+          const spindleGroup = new THREE.Group();
+          rollGroup.add(spindleGroup);
+
+          const bodyMat = new THREE.MeshStandardMaterial({
+            map: paperTex,
+            roughness: 0.84,
+            metalness: 0.02,
+            envMapIntensity: 0.28
+          });
+          ownedMaterials.push(bodyMat);
+          const bodyMesh = new THREE.Mesh(bodyGeom, bodyMat);
+          bodyMesh.castShadow = true;
+          bodyMesh.receiveShadow = true;
+          innerSpin.add(bodyMesh);
+
+          const obiCv = document.createElement("canvas");
+          drawObiLabelCanvas(obiCv, cfg);
+          const obiTex = new THREE.CanvasTexture(obiCv);
+          obiTex.colorSpace = THREE.SRGBColorSpace;
+          obiTex.anisotropy = maxAniso;
+          const obiMat = new THREE.MeshStandardMaterial({
+            map: obiTex,
+            roughness: 0.66,
+            metalness: 0.03,
+            envMapIntensity: 0.32
+          });
+          const obiMesh = new THREE.Mesh(obiGeom, obiMat);
+          obiMesh.castShadow = true;
+          obiMesh.receiveShadow = true;
+          innerSpin.add(obiMesh);
+
+          const slotPhi = -2.06;
+          const slotR = R + 0.014;
+          const exitSlotMesh = new THREE.Mesh(exitSlotGeom, velvetLipMat);
+          exitSlotMesh.position.set(Math.sin(slotPhi) * slotR, 0, Math.cos(slotPhi) * slotR);
+          exitSlotMesh.rotation.y = slotPhi;
+          exitSlotMesh.castShadow = true;
+          innerSpin.add(exitSlotMesh);
+
+          const capFlangeTop = new THREE.Mesh(capFlangeGeom, darkCapMat);
+          capFlangeTop.position.y = L * 0.468;
+          capFlangeTop.castShadow = true;
+          spindleGroup.add(capFlangeTop);
+
+          const capFlangeBot = new THREE.Mesh(capFlangeGeom, darkCapMat);
+          capFlangeBot.position.y = -L * 0.468;
+          capFlangeBot.castShadow = true;
+          spindleGroup.add(capFlangeBot);
+
+          const cuffTop = new THREE.Mesh(cuffGeom, brassMat);
+          cuffTop.position.y = L * 0.432;
+          innerSpin.add(cuffTop);
+
+          const cuffBot = new THREE.Mesh(cuffGeom, brassMat);
+          cuffBot.position.y = -L * 0.432;
+          innerSpin.add(cuffBot);
+
+          const capTop = new THREE.Mesh(capRingGeom, capMat);
+          capTop.rotation.x = -Math.PI * 0.5;
+          capTop.position.y = L * 0.502;
+          spindleGroup.add(capTop);
+
+          const capBot = new THREE.Mesh(capRingGeom, capMat);
+          capBot.rotation.x = Math.PI * 0.5;
+          capBot.position.y = -L * 0.502;
+          spindleGroup.add(capBot);
+
+          spindleGroup.add(new THREE.Mesh(coreTubeGeom, coreMat));
+
+          const spindleCollar = new THREE.Mesh(spindleCollarGeom, brassMat);
+          spindleCollar.position.y = L * 0.512;
+          spindleGroup.add(spindleCollar);
+
+          const spindlePost = new THREE.Mesh(spindlePostGeom, velvetLipMat);
+          spindlePost.position.y = L * 0.54;
+          spindleGroup.add(spindlePost);
+
+          const spindleKeyBar = new THREE.Mesh(spindleKeyGeom, brassMat);
+          spindleKeyBar.position.y = L * 0.56;
+          spindleGroup.add(spindleKeyBar);
+
+          const hitMesh = new THREE.Mesh(hitGeom, hitMat);
+          hitMesh.userData.topicKey = cfg.key;
+          rollGroup.add(hitMesh);
+
+          const rec: RollMeshRecord = {
+            cfg: { ...cfg },
+            group: rollGroup,
+            innerSpin,
+            spindleGroup,
+            obiCanvas: obiCv,
+            obiTex,
+            obiMat,
+            hitMesh,
+            hoverLift: 0
+          };
+          rollsMap[cfg.key] = rec;
+          rollsArr.push(rec);
+          scene.add(rollGroup);
+        }
+
+        // 4. 64x32 可变形三维大报波浪网格
+        bakeFrontpageCanvas(
+          latestPropsRef.current.topicKey,
+          latestPropsRef.current.orient === "portrait"
+        );
+        fpTex = new THREE.CanvasTexture(eng.frontpageCanvas!);
+        fpTex.colorSpace = THREE.SRGBColorSpace;
+        fpTex.anisotropy = maxAniso;
+        eng.frontpageTex = fpTex;
+
+        const ribbonGeom = new THREE.PlaneGeometry(1, 1, 64, 32);
+        ownedGeometries.push(ribbonGeom);
+        const vCount = 65 * 33;
+        const colorArr = new Float32Array(vCount * 3).fill(1.0);
+        ribbonGeom.setAttribute("color", new THREE.BufferAttribute(colorArr, 3));
+        const litMat = new THREE.MeshStandardMaterial({
+          map: fpTex,
+          vertexColors: true,
+          emissive: new THREE.Color(0xede6d8),
+          emissiveMap: fpTex,
+          emissiveIntensity: 0.14,
+          roughness: 0.82,
+          metalness: 0.01,
+          envMapIntensity: 0.24,
+          transparent: true,
+          opacity: 1,
+          side: THREE.DoubleSide
+        });
+        ownedMaterials.push(litMat);
+        const litMesh = new THREE.Mesh(ribbonGeom, litMat);
+        litMesh.castShadow = true;
+        litMesh.receiveShadow = true;
+        litMesh.frustumCulled = false;
+        const ribbonGroup = new THREE.Group();
+        ribbonGroup.visible = false;
+        ribbonGroup.add(litMesh);
+        scene.add(ribbonGroup);
+
+        eng.renderer = renderer;
+        eng.scene = scene;
+        eng.camera = camera;
+        eng.rollWarmLight = rollWarmLight;
+        eng.rolls = rollsMap;
+        eng.rollList = rollsArr;
+        eng.ribbonGroup = ribbonGroup;
+        eng.ribbonLitMesh = litMesh;
+        eng.ribbonGeom = ribbonGeom;
+        eng.raycaster = new THREE.Raycaster();
+        eng.ready = true;
+
+        applyMainSettled3DPose();
+        renderer.render(scene, camera);
+        latestPropsRef.current.onWebglStatusChange?.(true);
       } catch {
+        disposeAllGpuResources();
+        latestPropsRef.current.onWebglStatusChange?.(false);
         finishIntroSeamless(false);
         return;
       }
-
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(window.innerWidth, window.innerHeight, false);
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.12;
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-      const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x0e0604);
-      scene.fog = new THREE.FogExp2(0x100705, 0.006);
-
-      const camera = new THREE.PerspectiveCamera(
-        38,
-        window.innerWidth / Math.max(1, window.innerHeight),
-        0.2,
-        80
-      );
-      camera.rotation.order = "YXZ";
-
-      const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
-
-      // 1. 影棚级 HDR 环境反射贴图 + 高精清漆北美黑胡桃木台面（零假 3D 器物网格，左下与右上留白给胡桃木纹呼吸）
-      const pbrStudio = buildPbrDeskStudioAssets(renderer, scene, maxAniso);
-      const deskMesh = new THREE.Mesh(new THREE.PlaneGeometry(54, 40), pbrStudio.deskMat);
-      deskMesh.rotation.x = -Math.PI * 0.5;
-      deskMesh.receiveShadow = true;
-      scene.add(deskMesh);
-
-      // 2. 暗房三点立体布光 + 2048x2048 高分辨率软阴影
-      const hemiLight = new THREE.HemisphereLight(0xffe0c2, 0x1b202c, 0.52);
-      scene.add(hemiLight);
-
-      const spotLight = new THREE.SpotLight(0xffe4c4, 2.72);
-      spotLight.position.set(-5.2, 16.8, -6.2);
-      spotLight.target.position.set(0.3, 0, 0.2);
-      spotLight.angle = Math.PI * 0.38;
-      spotLight.penumbra = 0.78;
-      spotLight.decay = 0;
-      spotLight.castShadow = true;
-      spotLight.shadow.mapSize.set(2048, 2048);
-      spotLight.shadow.camera.near = 6;
-      spotLight.shadow.camera.far = 36;
-      spotLight.shadow.bias = -0.00035;
-      spotLight.shadow.normalBias = 0.018;
-      spotLight.shadow.radius = 2.6;
-      scene.add(spotLight);
-      scene.add(spotLight.target);
-
-      const rimLight = new THREE.DirectionalLight(0xffd7b0, 0.68);
-      rimLight.position.set(7.5, 6.4, -8.8);
-      scene.add(rimLight);
-
-      const rollWarmLight = new THREE.PointLight(0xffbe7e, 0, 8.5, 1.2);
-      rollWarmLight.position.set(0, 2.2, 0);
-      scene.add(rollWarmLight);
-
-      // 3. 4 卷立体亚麻刊筒（供开场展卷与「换个话题」全景选卷台使用）
-      const R = eng.rollRadius;
-      const L = eng.rollLength;
-      const paperTex = createRolledPaperTexture(maxAniso);
-      const bodyGeom = new THREE.CylinderGeometry(R, R, L * 0.94, 56, 1, false);
-      const obiGeom = new THREE.CylinderGeometry(R + 0.008, R + 0.008, L * 0.86, 64, 1, true);
-      const exitSlotGeom = new THREE.BoxGeometry(0.036, L * 0.84, 0.044);
-      const velvetLipMat = new THREE.MeshStandardMaterial({
-        color: 0x110b09,
-        roughness: 0.94,
-        metalness: 0.04
-      });
-      const capFlangeGeom = new THREE.CylinderGeometry(R + 0.022, R + 0.022, L * 0.068, 56);
-      const darkCapMat = new THREE.MeshStandardMaterial({
-        color: 0x2b211b,
-        roughness: 0.46,
-        metalness: 0.24
-      });
-      const capRingGeom = new THREE.RingGeometry(R * 0.24, R * 0.98, 48, 2);
-      const capMat = new THREE.MeshStandardMaterial({
-        color: 0x9e8e78,
-        map: createSpiralCapTexture(maxAniso),
-        roughness: 0.84,
-        metalness: 0.02
-      });
-      const coreTubeGeom = new THREE.CylinderGeometry(R * 0.24, R * 0.24, L * 0.99, 28, 1, true);
-      const coreMat = new THREE.MeshStandardMaterial({
-        color: 0x160f0b,
-        roughness: 0.94,
-        side: THREE.BackSide
-      });
-      const cuffGeom = new THREE.CylinderGeometry(R + 0.013, R + 0.013, 0.034, 56, 1, true);
-      const brassMat = new THREE.MeshStandardMaterial({
-        color: 0xd8be86,
-        roughness: 0.24,
-        metalness: 0.9,
-        envMapIntensity: 1.45,
-        side: THREE.DoubleSide
-      });
-      const spindleCollarGeom = new THREE.CylinderGeometry(R * 0.34, R * 0.38, 0.078, 32);
-      const spindlePostGeom = new THREE.CylinderGeometry(R * 0.21, R * 0.23, 0.14, 28);
-      const spindleKeyGeom = new THREE.BoxGeometry(R * 0.36, 0.032, 0.056);
-      const hitGeom = new THREE.CylinderGeometry(R * 1.34, R * 1.34, L * 1.12, 20);
-      const hitMat = new THREE.MeshBasicMaterial({ visible: false });
-
-      const rollsMap: Record<string, RollMeshRecord> = {};
-      const rollsArr: RollMeshRecord[] = [];
-
-      for (const cfg of latestPropsRef.current.rollConfigs) {
-        const rollGroup = new THREE.Group();
-        rollGroup.rotation.order = "YXZ";
-        rollGroup.userData.topicKey = cfg.key;
-
-        const innerSpin = new THREE.Group();
-        rollGroup.add(innerSpin);
-
-        const spindleGroup = new THREE.Group();
-        rollGroup.add(spindleGroup);
-
-        const bodyMat = new THREE.MeshStandardMaterial({
-          map: paperTex,
-          roughness: 0.84,
-          metalness: 0.02,
-          envMapIntensity: 0.28
-        });
-        const bodyMesh = new THREE.Mesh(bodyGeom, bodyMat);
-        bodyMesh.castShadow = true;
-        bodyMesh.receiveShadow = true;
-        innerSpin.add(bodyMesh);
-
-        const obiCv = document.createElement("canvas");
-        drawObiLabelCanvas(obiCv, cfg);
-        const obiTex = new THREE.CanvasTexture(obiCv);
-        obiTex.colorSpace = THREE.SRGBColorSpace;
-        obiTex.anisotropy = maxAniso;
-        const obiMat = new THREE.MeshStandardMaterial({
-          map: obiTex,
-          roughness: 0.66,
-          metalness: 0.03,
-          envMapIntensity: 0.32
-        });
-        const obiMesh = new THREE.Mesh(obiGeom, obiMat);
-        obiMesh.castShadow = true;
-        obiMesh.receiveShadow = true;
-        innerSpin.add(obiMesh);
-
-        const slotPhi = -2.06;
-        const slotR = R + 0.014;
-        const exitSlotMesh = new THREE.Mesh(exitSlotGeom, velvetLipMat);
-        exitSlotMesh.position.set(Math.sin(slotPhi) * slotR, 0, Math.cos(slotPhi) * slotR);
-        exitSlotMesh.rotation.y = slotPhi;
-        exitSlotMesh.castShadow = true;
-        innerSpin.add(exitSlotMesh);
-
-        const capFlangeTop = new THREE.Mesh(capFlangeGeom, darkCapMat);
-        capFlangeTop.position.y = L * 0.468;
-        capFlangeTop.castShadow = true;
-        spindleGroup.add(capFlangeTop);
-
-        const capFlangeBot = new THREE.Mesh(capFlangeGeom, darkCapMat);
-        capFlangeBot.position.y = -L * 0.468;
-        capFlangeBot.castShadow = true;
-        spindleGroup.add(capFlangeBot);
-
-        const cuffTop = new THREE.Mesh(cuffGeom, brassMat);
-        cuffTop.position.y = L * 0.432;
-        innerSpin.add(cuffTop);
-
-        const cuffBot = new THREE.Mesh(cuffGeom, brassMat);
-        cuffBot.position.y = -L * 0.432;
-        innerSpin.add(cuffBot);
-
-        const capTop = new THREE.Mesh(capRingGeom, capMat);
-        capTop.rotation.x = -Math.PI * 0.5;
-        capTop.position.y = L * 0.502;
-        spindleGroup.add(capTop);
-
-        const capBot = new THREE.Mesh(capRingGeom, capMat);
-        capBot.rotation.x = Math.PI * 0.5;
-        capBot.position.y = -L * 0.502;
-        spindleGroup.add(capBot);
-
-        spindleGroup.add(new THREE.Mesh(coreTubeGeom, coreMat));
-
-        const spindleCollar = new THREE.Mesh(spindleCollarGeom, brassMat);
-        spindleCollar.position.y = L * 0.512;
-        spindleGroup.add(spindleCollar);
-
-        const spindlePost = new THREE.Mesh(spindlePostGeom, velvetLipMat);
-        spindlePost.position.y = L * 0.54;
-        spindleGroup.add(spindlePost);
-
-        const spindleKeyBar = new THREE.Mesh(spindleKeyGeom, brassMat);
-        spindleKeyBar.position.y = L * 0.56;
-        spindleGroup.add(spindleKeyBar);
-
-        const hitMesh = new THREE.Mesh(hitGeom, hitMat);
-        hitMesh.userData.topicKey = cfg.key;
-        rollGroup.add(hitMesh);
-
-        const rec: RollMeshRecord = {
-          cfg: { ...cfg },
-          group: rollGroup,
-          innerSpin,
-          spindleGroup,
-          obiCanvas: obiCv,
-          obiTex,
-          obiMat,
-          hitMesh,
-          hoverLift: 0
-        };
-        rollsMap[cfg.key] = rec;
-        rollsArr.push(rec);
-        scene.add(rollGroup);
-      }
-
-      // 4. 64x32 可变形三维大报波浪网格
-      bakeFrontpageCanvas(
-        latestPropsRef.current.topicKey,
-        latestPropsRef.current.orient === "portrait"
-      );
-      const fpTex = new THREE.CanvasTexture(eng.frontpageCanvas!);
-      fpTex.colorSpace = THREE.SRGBColorSpace;
-      fpTex.anisotropy = maxAniso;
-      eng.frontpageTex = fpTex;
-
-      const ribbonGeom = new THREE.PlaneGeometry(1, 1, 64, 32);
-      const vCount = 65 * 33;
-      const colorArr = new Float32Array(vCount * 3).fill(1.0);
-      ribbonGeom.setAttribute("color", new THREE.BufferAttribute(colorArr, 3));
-      const litMat = new THREE.MeshStandardMaterial({
-        map: fpTex,
-        vertexColors: true,
-        emissive: new THREE.Color(0xede6d8),
-        emissiveMap: fpTex,
-        emissiveIntensity: 0.14,
-        roughness: 0.82,
-        metalness: 0.01,
-        envMapIntensity: 0.24,
-        transparent: true,
-        opacity: 1,
-        side: THREE.DoubleSide
-      });
-      const litMesh = new THREE.Mesh(ribbonGeom, litMat);
-      litMesh.castShadow = true;
-      litMesh.receiveShadow = true;
-      litMesh.frustumCulled = false;
-      const ribbonGroup = new THREE.Group();
-      ribbonGroup.visible = false;
-      ribbonGroup.add(litMesh);
-      scene.add(ribbonGroup);
-
-      eng.renderer = renderer;
-      eng.scene = scene;
-      eng.camera = camera;
-      eng.rollWarmLight = rollWarmLight;
-      eng.rolls = rollsMap;
-      eng.rollList = rollsArr;
-      eng.ribbonGroup = ribbonGroup;
-      eng.ribbonLitMesh = litMesh;
-      eng.ribbonGeom = ribbonGeom;
-      eng.raycaster = new THREE.Raycaster();
-      eng.ready = true;
-
-      applyMainSettled3DPose();
-      renderer.render(scene, camera);
 
       const reduceMotion =
         window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1867,6 +1978,41 @@ export const Intro3DUnrollStage = forwardRef<Intro3DUnrollHandle, Intro3DUnrollS
       } else {
         finishIntroSeamless(false);
       }
+
+      // 字体就绪后按需重绘 3D 刊筒腰封与头版贴图，保证老宋字体清晰锐利
+      if (typeof document !== "undefined" && document.fonts?.ready) {
+        void document.fonts.ready.then(() => {
+          if (disposed || !eng.ready) return;
+          for (const rec of eng.rollList) {
+            drawObiLabelCanvas(rec.obiCanvas, rec.cfg);
+            rec.obiTex.needsUpdate = true;
+          }
+          bakeFrontpageCanvas(
+            latestPropsRef.current.topicKey,
+            latestPropsRef.current.orient === "portrait"
+          );
+          if (!eng.introPlaying && eng.renderer && eng.scene && eng.camera) {
+            eng.renderer.render(eng.scene, eng.camera);
+          }
+        });
+      }
+
+      const handleContextLost = (e: Event) => {
+        e.preventDefault();
+        eng.ready = false;
+        if (eng.introRafId) {
+          cancelAnimationFrame(eng.introRafId);
+          eng.introRafId = 0;
+        }
+        if (eng.loopRafId) {
+          cancelAnimationFrame(eng.loopRafId);
+          eng.loopRafId = 0;
+        }
+        setRollPickerActive(false);
+        latestPropsRef.current.onRollPickerStateChange(false);
+        latestPropsRef.current.onWebglStatusChange?.(false);
+        finishIntroSeamless(false);
+      };
 
       const handleResize = () => {
         if (!eng.ready || !eng.renderer || !eng.camera) return;
@@ -1937,18 +2083,15 @@ export const Intro3DUnrollStage = forwardRef<Intro3DUnrollHandle, Intro3DUnrollS
       window.addEventListener("resize", handleResize);
       window.addEventListener("mousemove", onWindowMouseMove, { passive: true });
       canvas.addEventListener("click", onCanvasClick);
+      canvas.addEventListener("webglcontextlost", handleContextLost, false);
 
       return () => {
-        if (eng.introRafId) cancelAnimationFrame(eng.introRafId);
-        if (eng.loopRafId) cancelAnimationFrame(eng.loopRafId);
-        if (eng.settleTimer) window.clearTimeout(eng.settleTimer);
-        eng.ready = false;
+        disposed = true;
         window.removeEventListener("resize", handleResize);
         window.removeEventListener("mousemove", onWindowMouseMove);
         canvas.removeEventListener("click", onCanvasClick);
-        scene.environment = null;
-        pbrStudio.envRenderTarget.dispose();
-        renderer.dispose();
+        canvas.removeEventListener("webglcontextlost", handleContextLost, false);
+        disposeAllGpuResources();
       };
     }, [
       applyMainSettled3DPose,
@@ -2092,16 +2235,7 @@ export const Intro3DUnrollStage = forwardRef<Intro3DUnrollHandle, Intro3DUnrollS
     return (
       <>
         <canvas className="desk-3d-canvas" id="desk3dCanvas" ref={canvasRef} aria-hidden="true" />
-        <div className="walnut-desk-grain" aria-hidden="true" />
-        {typeof document !== "undefined"
-          ? ReactDOM.createPortal(
-              <>
-                <div className="darkroom-vignette-frame" aria-hidden="true" />
-                {topFixedOverlays}
-              </>,
-              document.body
-            )
-          : null}
+        {typeof document !== "undefined" ? ReactDOM.createPortal(topFixedOverlays, document.body) : null}
       </>
     );
   }

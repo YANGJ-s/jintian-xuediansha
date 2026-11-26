@@ -8,7 +8,8 @@
     "dev": "tsx watch 源码/服务入口.ts",
     "build": "tsc -p tsconfig.json && node --input-type=commonjs -e \"const fs=require('node:fs');fs.mkdirSync('dist/种子数据',{recursive:true});for(const f of fs.readdirSync('源码/种子数据')){if(f.endsWith('.json'))fs.copyFileSync('源码/种子数据/'+f,'dist/种子数据/'+f)}\"",
     "start": "node dist/服务入口.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test 测试/核心防线回归.test.ts"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",

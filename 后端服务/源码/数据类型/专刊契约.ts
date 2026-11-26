@@ -162,6 +162,14 @@ export interface DirectExitsBlock {
   }>;
 }
 
+export interface AiRefinementMeta {
+  usedLlm: boolean;
+  model: string;
+  mode: "zhida_refined" | "deterministic_fallback" | "curated_seed" | "preheated_live";
+  latencyMs?: number;
+  fallbackReason?: string;
+}
+
 export interface TopicWorkspace {
   meta: {
     topicId: string;
@@ -170,6 +178,7 @@ export interface TopicWorkspace {
     generatedAt: string;
     sampleSize: number;
     disclaimer: string;
+    aiRefinement?: AiRefinementMeta;
   };
   routing: {
     topicCategory?: TopicCategory;

@@ -4,8 +4,10 @@ import type {
   BroadsheetRouteState,
   BroadsheetSubParams,
   CuratedSeedSummary,
+  HotTopicItem,
   OrientMode,
   PresetTopicKey,
+  RecentTopicRecord,
   SessionDurationKey,
   TopicWorkspace
 } from "../数据类型/专刊契约";
@@ -21,9 +23,10 @@ import {
   TargetGoalIcon
 } from "../样式与资源/内联矢量印章与图标";
 import type { FiveDimCustomizationState } from "../状态管理/本地定制与计量引擎";
-import { calcChartPercents, stripExampleTag } from "../状态管理/本地定制与计量引擎";
+import { calcChartPercents, conciseClause, stripExampleTag } from "../状态管理/本地定制与计量引擎";
 import {
   buildSafeZhihuSearchUrlClient,
+  getAiRefinementBadge,
   getTopicArt,
   normalizePresetTopicKey
 } from "../状态管理/专刊数据适配器";
@@ -45,6 +48,11 @@ export interface SubProofSpreadsProps {
   topicKey: PresetTopicKey;
   coldQuery: string;
   isSearching?: boolean;
+  workspaceReady?: boolean;
+  recentTopics?: RecentTopicRecord[];
+  hotTopics?: HotTopicItem[];
+  onCancelSearch?: () => void;
+  onDossierTotalPagesChange?: (totalPages: number) => void;
   hasHistory: boolean;
   brandLogo?: BrandLogoKey;
   onOpenLogoPicker?: () => void;
@@ -71,6 +79,11 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
   topicKey,
   coldQuery,
   isSearching = false,
+  workspaceReady = true,
+  recentTopics = [],
+  hotTopics = [],
+  onCancelSearch,
+  onDossierTotalPagesChange,
   hasHistory,
   brandLogo,
   onOpenLogoPicker,
@@ -90,7 +103,14 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
 }) => {
   const [justStampedSeq, setJustStampedSeq] = useState<number>(0);
   const [justStampedActive, setJustStampedActive] = useState<boolean>(false);
+  const [dossierSort, setDossierSort] = useState<"default" | "upvotes">("default");
+  const [dossierKeyword, setDossierKeyword] = useState<string>("");
   const stampTimerRef = useRef<number>(0);
+
+  useEffect(() => {
+    setDossierSort("default");
+    setDossierKeyword("");
+  }, [workspace.meta.topicId, workspace.meta.query]);
 
   useEffect(() => {
     return () => {
@@ -125,6 +145,10 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     topicKey,
     coldQuery,
     isSearching,
+    workspaceReady,
+    recentTopics,
+    hotTopics,
+    onCancelSearch,
     hasHistory,
     brandLogo,
     onOpenLogoPicker,
@@ -280,29 +304,30 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     const rightPlate = (
       <>
         {fallbackSummaries[2] && renderSeedCard(fallbackSummaries[2], "03")}
-        <div className="mod-card" style={{ flex: 1, justifyContent: "space-between" }}>
-          <div>
-            <div className="mod-head" style={{ marginBottom: "6px" }}>
+        <div className="mod-card" style={{ flex: 1, justifyContent: "space-between", overflow: orient === "portrait" ? "visible" : "hidden" }}>
+          <div style={{ minWidth: 0 }}>
+            <div className="mod-head" style={{ marginBottom: "5px" }}>
               <div className="mod-head-left">
                 <SectionOrderStamp num="04" tone="ink" size="inner" />
-                <h3 className="mod-title">实时搜知乎真帖 &amp; 诚实留白演示</h3>
+                <h3 className="mod-title">实时搜知乎真帖 &amp; 今日热议探索</h3>
               </div>
               <span className="tag-pill is-red">真帖提取 + 不编数字</span>
             </div>
             <p
               style={{
-                margin: "0 0 10px",
-                fontSize: "12px",
-                lineHeight: 1.46,
+                margin: "0 0 8px",
+                fontSize: "11.8px",
+                lineHeight: 1.42,
                 color: "var(--ink-body)"
               }}
             >
-              在顶部搜索框输入任意想学的才艺或手艺（例如「笛子」），会自动翻检知乎高赞真帖并自适应排成兴趣/手艺版面；遇到极冷门词没法确认花费时长时，会诚实盖章留白、绝不瞎编数字。
+              输入任意想学的才艺或手艺（如「笛子」）即可实搜知乎高赞真帖并自适应排版；极冷门词缺少统一花费共识时诚实留白、绝不编造。
             </p>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "8px" }}>
               <button
                 type="button"
                 className="action-btn is-primary"
+                style={{ fontSize: "11.5px", padding: "3px 9px" }}
                 onClick={() => onSubmitSearchQuery("笛子")}
               >
                 试试实时真帖：笛子
@@ -310,21 +335,67 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
               <button
                 type="button"
                 className="action-btn"
+                style={{ fontSize: "11.5px", padding: "3px 9px" }}
                 onClick={() => onSelectPresetTopic("cold", "水下考古摄影")}
               >
                 试试诚实留白：水下考古摄影
               </button>
             </div>
+
+            {recentTopics.length > 0 && (
+              <div className="newsstand-discover-row">
+                <span className="newsstand-discover-label">最近翻阅：</span>
+                <div className="newsstand-discover-chips">
+                  {recentTopics.slice(0, 4).map((rec) => (
+                    <button
+                      key={`${rec.topicId}-${rec.query}`}
+                      type="button"
+                      className="topic-chip-btn"
+                      onClick={() => {
+                        if (rec.topicKey !== "cold") {
+                          onSelectPresetTopic(rec.topicKey);
+                        } else {
+                          onSubmitSearchQuery(rec.query);
+                        }
+                      }}
+                    >
+                      {conciseClause(rec.query, 8)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {hotTopics.length > 0 && (
+              <div className="newsstand-discover-row">
+                <span className="newsstand-discover-label is-hot">今日知乎热议：</span>
+                <div className="newsstand-discover-chips">
+                  {hotTopics.slice(0, 4).map((hot, hIdx) => (
+                    <button
+                      key={`${hot.searchQuery}-${hIdx}`}
+                      type="button"
+                      className="topic-chip-btn is-hot-chip"
+                      title={hot.summary || hot.title}
+                      onClick={() => onSubmitSearchQuery(hot.searchQuery)}
+                    >
+                      {hot.tag ? `[${hot.tag}] ` : ""}
+                      {conciseClause(hot.searchQuery, 9)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
           <div
             style={{
-              fontSize: "11.5px",
+              fontSize: "11.2px",
               color: "var(--ink-muted)",
-              paddingTop: "6px",
-              borderTop: "1px dashed var(--rule-mid)"
+              paddingTop: "5px",
+              borderTop: "1px dashed var(--rule-mid)",
+              flexShrink: 0
             }}
           >
-            也可以随时在头版右上角搜索框输入你想了解的任何技能或爱好。
+            按快捷键 / 可随时呼出搜索栏，输入任何想学的新方向。
           </div>
         </div>
       </>
@@ -1318,20 +1389,111 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
   const isPortraitDossier = orient === "portrait";
   const allKeys = Object.keys(workspace.citations || {});
   const pinnedId = p.pinnedId || "";
-  const orderedIds =
-    pinnedId && allKeys.includes(pinnedId)
-      ? [pinnedId, ...allKeys.filter((k) => k !== pinnedId)]
-      : allKeys;
+  const kwLower = dossierKeyword.trim().toLowerCase();
+
+  const orderedIds = useMemo(() => {
+    let keys =
+      pinnedId && allKeys.includes(pinnedId)
+        ? [pinnedId, ...allKeys.filter((k) => k !== pinnedId)]
+        : [...allKeys];
+
+    if (kwLower) {
+      keys = keys.filter((k) => {
+        const c = workspace.citations[k];
+        if (!c) return false;
+        const hay = `${c.id} ${c.title} ${c.authorName} ${c.authorBadge} ${c.excerpt}`.toLowerCase();
+        return hay.includes(kwLower);
+      });
+    }
+
+    if (dossierSort === "upvotes") {
+      keys.sort((a, b) => {
+        if (a === pinnedId) return -1;
+        if (b === pinnedId) return 1;
+        return (workspace.citations[b]?.upvotes || 0) - (workspace.citations[a]?.upvotes || 0);
+      });
+    }
+
+    return keys;
+  }, [allKeys, dossierSort, kwLower, pinnedId, workspace.citations]);
 
   const perHalf = 4;
   const perSpread = isPortraitDossier ? 4 : perHalf * 2;
   const total = orderedIds.length;
+  const rawTotal = allKeys.length;
   const totalPages = Math.max(1, Math.ceil(total / perSpread));
   const curPage = Math.max(1, Math.min(totalPages, Number(p.page) || 1));
+
+  useEffect(() => {
+    if (subType === "dossier-room") {
+      onDossierTotalPagesChange?.(totalPages);
+    }
+  }, [onDossierTotalPagesChange, subType, totalPages]);
+
   const start = (curPage - 1) * perSpread;
   const leftIds = orderedIds.slice(start, start + perHalf);
   const rightIds = isPortraitDossier ? [] : orderedIds.slice(start + perHalf, start + perSpread);
   const safeDossierSearchUrl = buildSafeZhihuSearchUrlClient(`${workspace.meta.query} 经验 真实感受`);
+  const aiBadge = getAiRefinementBadge(workspace.meta);
+
+  const dossierFilterBar = rawTotal > 0 && (
+    <div className="dossier-filter-strip" data-no-swipe="1">
+      <div className="dossier-filter-pills">
+        <button
+          type="button"
+          className={`dossier-filter-btn${dossierSort === "default" ? " is-active" : ""}`}
+          onClick={() => {
+            setDossierSort("default");
+            if (curPage !== 1) onUpdateSubParams({ page: 1 });
+          }}
+        >
+          全部 ({rawTotal})
+        </button>
+        <button
+          type="button"
+          className={`dossier-filter-btn${dossierSort === "upvotes" ? " is-active" : ""}`}
+          onClick={() => {
+            setDossierSort("upvotes");
+            if (curPage !== 1) onUpdateSubParams({ page: 1 });
+          }}
+        >
+          高赞优先
+        </button>
+      </div>
+      <div className="dossier-filter-search">
+        <input
+          type="text"
+          className="dossier-filter-input"
+          value={dossierKeyword}
+          onChange={(e) => {
+            setDossierKeyword(e.target.value);
+            if (curPage !== 1) onUpdateSubParams({ page: 1 });
+          }}
+          placeholder="筛关键词 / 答主名…"
+          aria-label="在当前课题知乎原帖中按关键词或答主筛选"
+        />
+        {dossierKeyword && (
+          <button
+            type="button"
+            className="dossier-filter-clear"
+            onClick={() => {
+              setDossierKeyword("");
+              if (curPage !== 1) onUpdateSubParams({ page: 1 });
+            }}
+          >
+            清空
+          </button>
+        )}
+      </div>
+      <span
+        className={`ai-refinement-micro-badge is-${aiBadge.tone} desktop-only`}
+        title={aiBadge.title}
+        style={{ flexShrink: 0 }}
+      >
+        {kwLower ? `命中 ${total}/${rawTotal}` : aiBadge.label}
+      </span>
+    </div>
+  );
 
   const pagerBar = (
     <div
@@ -1424,21 +1586,24 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
     </div>
   );
 
-  const leftDossier = isPortraitDossier && total === 0 ? (
+  const leftDossier = isPortraitDossier && rawTotal === 0 ? (
     emptyDossierCard
   ) : (
     <>
+      {dossierFilterBar}
       <AnswerListBox
         citationsMap={workspace.citations}
         citationIds={leftIds}
         pinnedId={pinnedId}
         badgeNum="01"
         boxTitle={
-          pinnedId && curPage === 1
-            ? `当前查看原帖 [${pinnedId}] 及其他回答（第 ${start + 1}–${start + leftIds.length} 篇）`
-            : leftIds.length > 0
-              ? `知乎真实原帖（第 ${start + 1}–${start + leftIds.length} 篇）`
-              : "知乎真实原帖存根（暂无已收录条目）"
+          kwLower && leftIds.length === 0
+            ? `未找到含「${dossierKeyword.trim()}」的知乎原帖`
+            : pinnedId && curPage === 1 && !kwLower
+              ? `当前查看原帖 [${pinnedId}] 及其他回答（第 ${start + 1}–${start + leftIds.length} 篇）`
+              : leftIds.length > 0
+                ? `知乎真实原帖（第 ${start + 1}–${start + leftIds.length} 篇）`
+                : "知乎真实原帖存根（暂无已收录条目）"
         }
         page={1}
         perPage={perHalf}
@@ -1464,8 +1629,30 @@ export const SubProofSpreads: React.FC<SubProofSpreadsProps> = ({
           orient={orient}
           hidePager
         />
-      ) : total === 0 ? (
+      ) : rawTotal === 0 ? (
         emptyDossierCard
+      ) : total === 0 && kwLower ? (
+        <div
+          className="mod-card"
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            gap: "8px"
+          }}
+        >
+          <div style={{ fontSize: "12.8px", fontWeight: 700, color: "var(--ink-muted)" }}>
+            没有匹配「{dossierKeyword.trim()}」的原帖摘录，可清空筛选词查看全部 {rawTotal} 篇。
+          </div>
+          <button
+            type="button"
+            className="action-btn is-ghost"
+            onClick={() => setDossierKeyword("")}
+          >
+            清空关键词筛选
+          </button>
+        </div>
       ) : (
         <div
           className="mod-card"
