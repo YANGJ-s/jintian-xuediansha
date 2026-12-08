@@ -3318,7 +3318,7 @@ a:hover {
 .portrait-brand-left {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   min-width: 0;
   flex: 1;
 }
@@ -3335,8 +3335,8 @@ a:hover {
   background: transparent;
   font-family: var(--font-serif);
   font-weight: 900;
-  font-size: 19.5px;
-  letter-spacing: 0.06em;
+  font-size: 17.5px;
+  letter-spacing: 0.04em;
   color: var(--ink);
   line-height: 1.15;
   white-space: nowrap;
@@ -3353,12 +3353,13 @@ a:hover {
 }
 
 .portrait-ed-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
+  display: block;
+  flex: 0 1 auto;
+  padding: 1px 0 1px 6px;
   border-left: 1px solid var(--rule-mid);
-  font-size: 11.8px;
+  font-size: 11.5px;
   font-weight: 800;
+  line-height: 1.35;
   color: var(--seal-red);
   white-space: nowrap;
   overflow: hidden;
@@ -3369,7 +3370,7 @@ a:hover {
 .portrait-brand-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
@@ -3377,14 +3378,14 @@ a:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-height: 30px;
-  padding: 3px 9px;
+  gap: 3px;
+  min-height: 29px;
+  padding: 3px 7px;
   border: 1px solid var(--rule-mid);
   background-color: var(--paper-bright);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   line-height: 1.2;
   white-space: nowrap;
@@ -4442,7 +4443,7 @@ a:hover {
   }
 
   .newspaper-physical-rig.is-portrait .portrait-top-bar {
-    padding: max(10px, env(safe-area-inset-top, 0px)) 18px 0;
+    padding: max(10px, env(safe-area-inset-top, 0px)) 14px 0;
   }
 
   .newspaper-physical-rig.is-portrait .dual-plate-spread {
